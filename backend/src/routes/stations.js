@@ -35,6 +35,7 @@ r.post('/bulk', wrap(async (req, res) => {
   const patch = { updated_at: new Date().toISOString() };
   if ('teamLeader' in c) patch.team_leader = String(c.teamLeader ?? '').trim() || null;
   if ('client' in c) patch.client = String(c.client ?? '').trim() || null;
+  if ('project' in c) patch.project = String(c.project ?? '').trim() || null;
   if ('status' in c) {
     if (!['active', 'unused', 'dead'].includes(c.status)) throw bad('Invalid status.');
     patch.status = c.status;

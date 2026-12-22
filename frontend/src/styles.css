@@ -76,3 +76,11 @@ main { position:relative; }
 .seat.picked:not(.used):not(.dead):not(.unused) rect { fill: #dbe8ff; }
 .marquee { fill: #1a5fd022; stroke: #1a5fd0; stroke-dasharray: 4 3; pointer-events: none; }
 .panel label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); margin-top: 10px; }
+
+.plan.zonemode { cursor: crosshair; }
+.zonemode .seat, .seat.dim { pointer-events: none; }
+.zone rect { fill: var(--zc); fill-opacity: .12; stroke: var(--zc); stroke-width: 1.5; stroke-dasharray: 5 3; pointer-events: none; }
+.zone text { fill: var(--zc); font-size: 11px; font-weight: 700; pointer-events: none; }
+.zone.sel rect { stroke-width: 3; fill-opacity: .22; }
+.focusbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 6px 8px 6px 16px; box-shadow: 0 6px 20px #0002; cursor: default; }
+.top select { width: auto; padding: 6px 8px; }

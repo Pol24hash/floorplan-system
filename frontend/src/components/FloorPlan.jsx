@@ -1,20 +1,56 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { W, H, CW, CH, SEATS, ROOMS, LINES } from '../data/layout.js';
 import { useZoomPan } from '../hooks/useZoomPan.js';
 
-export default function FloorPlan({ stations, selected, matches, dups, onSelect, onOpen, onHover, onLeave, onBackground, boxes = [], hidden = [], addMode, onPlace, selectMode, picked = new Set(), onToggle, onPickMany }) {
-  const { ref, t, moved, panning, onMouseDown } = useZoomPan(W, H);
+const COLORS = ['#1f6f5c', '#c2410c', '#1d4ed8', '#9333ea', '#be185d', '#a16207', '#0e7490', '#4d7c0f'];
+const zoneColor = (p) => COLORS[[...p].reduce((n, c) => n + c.charCodeAt(0), 0) % COLORS.length];
+
+export default function FloorPlan({
+  stations, selected, matches, dups, onSelect, onOpen, onHover, onLeave, onBackground,
+  boxes = [], hidden = [], addMode, onPlace, selectMode, picked = new Set(), onToggle, onPickMany,
+  zones = [], zoneMode, selectedZone, focus, onFocus, onDrawZone, onPickZone,
+}) {
+  const { ref, t, moved, panning, onMouseDown, animateTo, viewFor, fitTarget } = useZoomPan(W, H);
   const [ghost, setGhost] = useState(null);
-  const [mq, setMq] = useState(null);       // selection rectangle while dragging
+  const [mq, setMq] = useState(null);       // rectangle while dragging (select boxes / draw a project area)
   const mqRef = useRef({ moved: false });
+  const [shown, setShown] = useState(null); // project whose scope is on screen (kept until the zoom-out ends)
+  const [dim, setDim] = useState(0);        // 0 = normal, 1 = background fully blurred
+  const first = useRef(true);
+
   const all = [...SEATS.filter((s) => !hidden.includes(s.id)), ...boxes.map((b) => ({ id: b.id, x: b.x, y: b.y, w: CW, h: CH, custom: true }))];
   const overlaps = (x, y) => all.some((s) => x < s.x + s.w - 1 && x + CW > s.x + 1 && y < s.y + s.h - 1 && y + CH > s.y + 1);
+
+  // Project areas: the smallest area under a point wins.
+  const zoneAt = (x, y) => zones.filter((z) => x >= z.x && x <= z.x + z.w && y >= z.y && y <= z.y + z.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
+  const rects = shown ? zones.filter((z) => z.project === shown) : [];
+  const inScope = (s) => rects.some((z) => {
+    const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+    return cx >= z.x && cx <= z.x + z.w && cy >= z.y && cy <= z.y + z.h;
+  });
+
+  // Zoom in on a project (blur the rest) or glide back to the full plan.
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const d0 = dim;
+    if (focus) {
+      const rs = zones.filter((z) => z.project === focus);
+      if (!rs.length) return;
+      const x1 = Math.min(...rs.map((z) => z.x)), y1 = Math.min(...rs.map((z) => z.y));
+      const x2 = Math.max(...rs.map((z) => z.x + z.w)), y2 = Math.max(...rs.map((z) => z.y + z.h));
+      setShown(focus);
+      animateTo(viewFor({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 }), 800, (e) => setDim(d0 + (1 - d0) * e));
+    } else {
+      animateTo(fitTarget(), 700, (e) => { setDim(d0 * (1 - e)); if (e === 1) setShown(null); });
+    }
+  }, [focus]);
 
   const toPlan = (e) => {
     const r = ref.current.getBoundingClientRect();
     return { x: (e.clientX - r.left - t.x) / t.k, y: (e.clientY - r.top - t.y) / t.k };
   };
-  // Select mode: drag a rectangle to select every box it touches.
+
+  // Select mode / project-area mode: drag a rectangle.
   const startMarquee = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -29,9 +65,14 @@ export default function FloorPlan({ stations, selected, matches, dups, onSelect,
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       setMq(null);
-      if (!mqRef.current.moved) return;
+      if (!mqRef.current.moved) { if (zoneMode) onPickZone(zoneAt(a.x, a.y)?.id ?? null); return; }
       const b = toPlan(m);
       const [x1, x2] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [y1, y2] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
+      if (zoneMode) {
+        const r = { x: Math.round(x1), y: Math.round(y1), w: Math.round(x2 - x1), h: Math.round(y2 - y1) };
+        if (r.w >= 10 && r.h >= 10) onDrawZone(r);
+        return;
+      }
       onPickMany(all.filter((s) => s.x < x2 && s.x + s.w > x1 && s.y < y2 && s.y + s.h > y1).map((s) => s.id));
     };
     window.addEventListener('mousemove', move);
@@ -55,45 +96,78 @@ export default function FloorPlan({ stations, selected, matches, dups, onSelect,
     setGhost({ x, y, bad: overlaps(x, y) });
   };
 
+  // Double-click inside a project area (not on a box) zooms to that project; double-click outside it goes back.
+  const dbl = (e) => {
+    if (addMode || selectMode || zoneMode) return;
+    const p = toPlan(e), z = zoneAt(p.x, p.y);
+    if (focus) { if (!z || z.project !== focus) onFocus(null); } else if (z) onFocus(z.project);
+  };
+
+  const renderSeat = (s) => {
+    const st = stations[s.id];
+    const cls = ['seat', s.custom && 'custom', picked.has(s.id) && 'picked', st && 'used', st?.status && st.status !== 'active' && st.status, matches.has(s.id) && 'match', dups.has(s.id) && 'dup', selected === s.id && 'sel', shown && !inScope(s) && 'dim'].filter(Boolean).join(' ');
+    return (
+      <g key={s.id} className={cls}
+         onClick={(e) => { e.stopPropagation(); if (selectMode) { if (!mqRef.current.moved) onToggle(s.id); } else if (!moved.current) onSelect(s.id); }}
+         onMouseEnter={() => !selectMode && !panning.current && onHover(s.id)}
+         onMouseLeave={onLeave}
+         onDoubleClick={(e) => { if (e.shiftKey) return; e.stopPropagation(); onOpen(s.id); }}>
+        <rect x={s.x} y={s.y} width={s.w} height={s.h} />
+        <text x={s.x + s.w / 2} y={s.y + s.h / 2 + 0.5} dominantBaseline="middle" textAnchor="middle">
+          {st ? st.workstationNo : s.id}
+        </text>
+      </g>
+    );
+  };
+
+  const stop = (e) => e.stopPropagation();
+
   return (
-    <div className={`plan${addMode ? ' addmode' : ''}${selectMode ? ' selectmode' : ''}`} ref={ref} onMouseDown={selectMode ? startMarquee : onMouseDown} onMouseMove={aim} onMouseLeave={() => setGhost(null)}
+    <div className={`plan${addMode ? ' addmode' : ''}${selectMode ? ' selectmode' : ''}${zoneMode ? ' zonemode' : ''}`} ref={ref}
+         onMouseDown={selectMode || zoneMode ? startMarquee : onMouseDown} onMouseMove={aim} onMouseLeave={() => setGhost(null)} onDoubleClick={dbl}
          onClick={() => { if (moved.current) return; if (addMode) { if (ghost && !ghost.bad) onPlace(ghost.x, ghost.y); } else onBackground(); }}>
       <svg width={W} height={H} style={{ transform: `translate(${t.x}px,${t.y}px) scale(${t.k})`, transformOrigin: '0 0' }}>
-        <rect x="0" y="5" width="1557" height="514" className="wall" />
-        {LINES.map((l, i) => <line key={i} x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} className="wall" />)}
-        {ROOMS.map(([label, x, y, w, h, o = {}], i) => (
-          <g key={i} className="room">
-            <rect x={x} y={y} width={w} height={h} />
-            <text
-              x={x + w / 2} y={o.pos === 't' ? y + 9 : o.pos === 'b' ? y + h - 4 : y + h / 2}
-              transform={o.v ? `rotate(-90 ${x + w / 2} ${y + h / 2})` : undefined}
-              {...(o.v ? { x: x + w / 2, y: y + h / 2 } : {})}
-              dominantBaseline="middle" textAnchor="middle">{label}</text>
+        <defs>
+          <filter id="dimblur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={2.5 * dim} /></filter>
+        </defs>
+        <g filter={dim > 0.02 ? 'url(#dimblur)' : undefined} opacity={1 - 0.6 * dim}>
+          <rect x="0" y="5" width="1557" height="514" className="wall" />
+          {LINES.map((l, i) => <line key={i} x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} className="wall" />)}
+          {ROOMS.map(([label, x, y, w, h, o = {}], i) => (
+            <g key={i} className="room">
+              <rect x={x} y={y} width={w} height={h} />
+              <text
+                x={x + w / 2} y={o.pos === 't' ? y + 9 : o.pos === 'b' ? y + h - 4 : y + h / 2}
+                transform={o.v ? `rotate(-90 ${x + w / 2} ${y + h / 2})` : undefined}
+                {...(o.v ? { x: x + w / 2, y: y + h / 2 } : {})}
+                dominantBaseline="middle" textAnchor="middle">{label}</text>
+            </g>
+          ))}
+          {all.filter((s) => !shown || !inScope(s)).map(renderSeat)}
+        </g>
+        {shown && <g>{all.filter(inScope).map(renderSeat)}</g>}
+        {zoneMode && zones.map((z) => (
+          <g key={z.id} className={`zone${selectedZone === z.id ? ' sel' : ''}`} style={{ '--zc': zoneColor(z.project) }}>
+            <rect x={z.x} y={z.y} width={z.w} height={z.h} />
+            <text x={z.x + 4} y={z.y + 11}>{z.project}</text>
           </g>
         ))}
-        {all.map((s) => {
-          const st = stations[s.id];
-          const cls = ['seat', s.custom && 'custom', picked.has(s.id) && 'picked', st && 'used', st?.status && st.status !== 'active' && st.status, matches.has(s.id) && 'match', dups.has(s.id) && 'dup', selected === s.id && 'sel'].filter(Boolean).join(' ');
-          return (
-            <g key={s.id} className={cls}
-               onClick={(e) => { e.stopPropagation(); if (selectMode) { if (!mqRef.current.moved) onToggle(s.id); } else if (!moved.current) onSelect(s.id); }}
-               onMouseEnter={() => !selectMode && !panning.current && onHover(s.id)}
-               onMouseLeave={onLeave}
-               onDoubleClick={() => onOpen(s.id)}>
-              <rect x={s.x} y={s.y} width={s.w} height={s.h} />
-              <text x={s.x + s.w / 2} y={s.y + s.h / 2 + 0.5} dominantBaseline="middle" textAnchor="middle">
-                {st ? st.workstationNo : s.id}
-              </text>
-            </g>
-          );
-        })}
         {mq && <rect className="marquee" x={Math.min(mq.x1, mq.x2)} y={Math.min(mq.y1, mq.y2)} width={Math.abs(mq.x2 - mq.x1)} height={Math.abs(mq.y2 - mq.y1)} />}
         {addMode && ghost && <rect x={ghost.x} y={ghost.y} width={CW} height={CH} className={`ghost${ghost.bad ? ' bad' : ''}`} />}
       </svg>
+      {focus && shown && (
+        <div className="focusbar" onMouseDown={stop} onClick={stop} onDoubleClick={stop}>
+          <b>{focus}</b>
+          <span>{all.filter(inScope).filter((s) => stations[s.id]).length} stations</span>
+          <button onClick={() => onFocus(null)}>Back to full plan</button>
+        </div>
+      )}
       <div className="hint">{addMode
         ? 'Click an empty spot to place a new box (it snaps next to nearby boxes) • Esc to stop'
         : selectMode ? 'Click boxes or drag a rectangle to select several • Esc to stop'
-        : 'Scroll to zoom • hold left click and drag to move • hover a box for info • click to keep it open • double-click to edit'}</div>
+        : zoneMode ? 'Drag on the plan to draw a project area • click an area to edit it • Esc to stop'
+        : focus ? 'Project view • double-click the blurred area, press Esc or use the button to go back'
+        : 'Scroll to zoom • hold left click and drag to move • hover a box for info • double-click a box to edit • double-click inside a project area to focus it'}</div>
     </div>
   );
 }

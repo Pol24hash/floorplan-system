@@ -9,8 +9,11 @@ import Login from './components/Login.jsx';
 import BoxModal from './components/BoxModal.jsx';
 import { boxesApi } from './api/boxes.js';
 import BulkPanel from './components/BulkPanel.jsx';
+import ZoneModal from './components/ZoneModal.jsx';
+import ZonePanel from './components/ZonePanel.jsx';
+import { zonesApi } from './api/zones.js';
 import { optionsApi } from './api/options.js';
-import { SEATS } from './data/layout.js';
+import { SEATS, CW, CH } from './data/layout.js';
 import { findDuplicates, downloadCSV } from './utils/stations.js';
 
 export default function App() {
@@ -27,17 +30,22 @@ export default function App() {
   const [options, setOptions] = useState({ team_leader: [], client: [] });
   const [addMode, setAddMode] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
+  const [zones, setZones] = useState([]);              // invisible project areas
+  const [zoneMode, setZoneMode] = useState(false);     // true while drawing / editing project areas
+  const [selectedZone, setSelectedZone] = useState(null);
+  const [pendingZone, setPendingZone] = useState(null); // rectangle waiting for a project
+  const [focus, setFocus] = useState(null);            // project currently zoomed in
   const [picked, setPicked] = useState([]);      // ids of the selected boxes
   const [pending, setPending] = useState(null);  // spot chosen for a new box
   useEffect(() => {
-    const esc = (e) => { if (e.key === 'Escape' && !pending) { setAddMode(false); setSelectMode(false); setPicked([]); } };
+    const esc = (e) => { if (e.key === 'Escape' && !pending && !pendingZone) { setAddMode(false); setSelectMode(false); setPicked([]); setZoneMode(false); setSelectedZone(null); setFocus(null); } };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
-  }, [pending]);
+  }, [pending, pendingZone]);
 
   const [locked, setLocked] = useState(false);
   const load = async () => {
-    try { setStations(await api.list()); setProjects(await projectsApi.list()); setBoxes(await boxesApi.list().catch(() => [])); setHidden(await boxesApi.hidden().catch(() => []));
+    try { setStations(await api.list()); setProjects(await projectsApi.list()); setBoxes(await boxesApi.list().catch(() => [])); setHidden(await boxesApi.hidden().catch(() => [])); setZones(await zonesApi.list().catch(() => []));
       setOptions({ team_leader: await optionsApi.list('team_leader').catch(() => []), client: await optionsApi.list('client').catch(() => []) });
       setLocked(false); setError(''); return ''; }
     catch (e) {
@@ -94,7 +102,7 @@ export default function App() {
     return list;
   };
   const pickedSet = new Set(picked);
-  const toggleSelect = () => { close(); setAddMode(false); setPicked([]); setSelectMode((v) => !v); };
+  const toggleSelect = () => { close(); setAddMode(false); setZoneMode(false); setPicked([]); setSelectMode((v) => !v); };
   const bulkApply = async (changes) => {
     const list = await api.bulk(picked, changes);
     setStations((p) => ({ ...p, ...Object.fromEntries(list.map((s) => [s.boxId, s])) }));
@@ -111,6 +119,42 @@ export default function App() {
       setPicked([]);
     } catch (e) { setError(e.message); }
   };
+  // ---- project areas ----
+  const layoutBoxes = [...SEATS.filter((s) => !hidden.includes(s.id)), ...boxes.map((b) => ({ id: b.id, x: b.x, y: b.y, w: CW, h: CH }))];
+  const inside = (z) => layoutBoxes.filter((s) => {
+    const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+    return cx >= z.x && cx <= z.x + z.w && cy >= z.y && cy <= z.y + z.h;
+  }).map((s) => s.id);
+  const zone = zones.find((z) => z.id === selectedZone);
+  const zoneProjects = [...new Set(zones.map((z) => z.project))].sort();
+  const toggleZones = () => { close(); setAddMode(false); setSelectMode(false); setPicked([]); setFocus(null); setSelectedZone(null); setZoneMode((v) => !v); };
+  const saveZone = async (project) => {
+    const z = await zonesApi.add({ project, ...pendingZone });
+    setZones((l) => [...l, z]);
+    setPendingZone(null);
+    setSelectedZone(z.id);
+  };
+  const changeZoneProject = async (id, project) => {
+    const z = await zonesApi.update(id, { project });
+    setZones((l) => l.map((x) => (x.id === id ? z : x)));
+  };
+  const deleteZone = async (id) => {
+    if (!confirm('Delete this project area? The stations are not affected.')) return;
+    try {
+      const z = zones.find((x) => x.id === id);
+      await zonesApi.remove(id);
+      setZones((l) => l.filter((x) => x.id !== id));
+      setSelectedZone(null);
+      if (focus === z.project && !zones.some((x) => x.id !== id && x.project === focus)) setFocus(null);
+    } catch (e) { setError(e.message); }
+  };
+  const applyProjectInside = async (z) => {
+    const ids = inside(z).filter((id) => stations[id]);
+    if (!ids.length) return 'There are no stations inside this area yet.';
+    const list = await api.bulk(ids, { project: z.project });
+    setStations((p) => ({ ...p, ...Object.fromEntries(list.map((s) => [s.boxId, s])) }));
+    return `Project "${z.project}" set on ${list.length} stations.`;
+  };
   const count = Object.keys(stations).length;
   const dead = Object.values(stations).filter((s) => s.status === 'dead').length;
   const unused = Object.values(stations).filter((s) => s.status === 'unused').length;
@@ -125,7 +169,14 @@ export default function App() {
         <span className="grow" />
         <input className="search" placeholder="Search no., project, IP, MAC, specs" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className={selectMode ? 'primary' : ''} onClick={toggleSelect}>{selectMode ? 'Done selecting' : 'Select multiple'}</button>
-        <button className={addMode ? 'primary' : ''} onClick={() => { close(); setSelectMode(false); setPicked([]); setAddMode(!addMode); }}>{addMode ? 'Done adding boxes' : '+ Add box'}</button>
+        <button className={addMode ? 'primary' : ''} onClick={() => { close(); setSelectMode(false); setZoneMode(false); setPicked([]); setAddMode(!addMode); }}>{addMode ? 'Done adding boxes' : '+ Add box'}</button>
+        {zoneProjects.length > 0 && (
+          <select value={focus || ''} onChange={(e) => { close(); setFocus(e.target.value || null); }} title="Zoom in on a project">
+            <option value="">Full plan</option>
+            {zoneProjects.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        )}
+        <button className={zoneMode ? 'primary' : ''} onClick={toggleZones}>{zoneMode ? 'Done editing areas' : 'Project areas'}</button>
         <button onClick={() => downloadCSV(stations)} disabled={!count}>Export CSV</button>
       </header>
       {error && <p className="banner">{error}</p>}
@@ -135,7 +186,16 @@ export default function App() {
           boxes={boxes} hidden={hidden} addMode={addMode}
           selectMode={selectMode} picked={pickedSet}
           onToggle={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
-          onPickMany={(ids) => setPicked((p) => [...new Set([...p, ...ids])])} onPlace={(x, y) => setPending({ x, y })} />
+          onPickMany={(ids) => setPicked((p) => [...new Set([...p, ...ids])])}
+          zones={zones} zoneMode={zoneMode} selectedZone={selectedZone} focus={focus}
+          onFocus={(p) => { close(); setFocus(p); }} onDrawZone={setPendingZone} onPickZone={setSelectedZone} onPlace={(x, y) => setPending({ x, y })} />
+        {zoneMode && zone && (
+          <div className="popup">
+            <ZonePanel key={zone.id} zone={zone} projects={projects} count={inside(zone).filter((id) => stations[id]).length}
+              onAddProject={addProject} onSaveProject={(p) => changeZoneProject(zone.id, p)}
+              onApply={() => applyProjectInside(zone)} onDelete={() => deleteZone(zone.id)} onClose={() => setSelectedZone(null)} />
+          </div>
+        )}
         {selectMode && picked.length > 0 && (
           <div className="popup">
             <BulkPanel count={picked.length} options={options} onAddOption={addOption}
@@ -151,6 +211,7 @@ export default function App() {
           </div>
         )}
       </main>
+      {pendingZone && <ZoneModal projects={projects} onAddProject={addProject} onSave={saveZone} onClose={() => setPendingZone(null)} />}
       {pending && <BoxModal suggest={suggestId()} onSave={saveBox} onClose={() => setPending(null)} />}
       {modal && <StationModal key={modal} boxId={modal} station={stations[modal]} projects={projects} onAddProject={addProject} options={options} onAddOption={addOption} onSave={save} onRemove={remove} onClose={() => setModal(null)} />}
     </div>
