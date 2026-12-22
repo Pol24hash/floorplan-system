@@ -1,0 +1,330 @@
+diff --git a/backend/src/routes/boxes.js b/backend/src/routes/boxes.js
+index 8338da3..7b1d332 100644
+--- a/backend/src/routes/boxes.js
++++ b/backend/src/routes/boxes.js
+@@ -29,6 +29,27 @@ r.post('/', wrap(async (req, res) => {
+   res.status(201).json(data);
+ }));
+ 
++// Delete many boxes at once (same rules as deleting one).
++r.post('/bulk-delete', wrap(async (req, res) => {
++  const ids = [...new Set((req.body?.ids || []).map(String))].slice(0, 500);
++  if (!ids.length) throw bad('Select at least one box.');
++  const { data: mine, error: e0 } = await supabase.from('boxes').select('id').in('id', ids);
++  if (e0) throw new Error(e0.message);
++  const own = mine.map((b) => b.id);
++  const original = ids.filter((id) => !own.includes(id));
++  let { error } = await supabase.from('stations').delete().in('box_id', ids);
++  if (error) throw new Error(error.message);
++  if (own.length) {
++    ({ error } = await supabase.from('boxes').delete().in('id', own));
++    if (error) throw new Error(error.message);
++  }
++  if (original.length) {
++    ({ error } = await supabase.from('hidden_boxes').upsert(original.map((id) => ({ id }))));
++    if (error) throw new Error(error.message);
++  }
++  res.status(204).end();
++}));
++
+ // Removes an added box together with its station and remark logs. The original Excel boxes cannot be removed.
+ r.delete('/:id', wrap(async (req, res) => {
+   const { data: box } = await supabase.from('boxes').select('id').eq('id', req.params.id).maybeSingle();
+diff --git a/backend/src/routes/stations.js b/backend/src/routes/stations.js
+index f710f99..a1f1caf 100644
+--- a/backend/src/routes/stations.js
++++ b/backend/src/routes/stations.js
+@@ -6,6 +6,7 @@ import { validateStation, validateRemark } from '../middleware/validate.js';
+ const r = Router();
+ const COLS = '*, remarks(id, date, text, created_at)';
+ const fail = (error) => { if (error) throw new Error(error.message); };
++const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
+ const notFound = () => Object.assign(new Error('No station on this box.'), { status: 404 });
+ 
+ const shape = (s) => ({
+@@ -26,6 +27,40 @@ r.get('/', wrap(async (_req, res) => {
+   res.json(Object.fromEntries(data.map((s) => [s.box_id, shape(s)])));
+ }));
+ 
++// Change team leader / client / status of many boxes at once.
++r.post('/bulk', wrap(async (req, res) => {
++  const ids = [...new Set((req.body?.ids || []).map(String))].slice(0, 500);
++  const c = req.body?.changes || {};
++  if (!ids.length) throw bad('Select at least one box.');
++  const patch = { updated_at: new Date().toISOString() };
++  if ('teamLeader' in c) patch.team_leader = String(c.teamLeader ?? '').trim() || null;
++  if ('client' in c) patch.client = String(c.client ?? '').trim() || null;
++  if ('status' in c) {
++    if (!['active', 'unused', 'dead'].includes(c.status)) throw bad('Invalid status.');
++    patch.status = c.status;
++  }
++  if (Object.keys(patch).length === 1) throw bad('Nothing to change.');
++
++  const { data: have, error: e1 } = await supabase.from('stations').select('box_id').in('box_id', ids);
++  fail(e1);
++  const haveIds = have.map((s) => s.box_id);
++  if (haveIds.length) {
++    const { error } = await supabase.from('stations').update(patch).in('box_id', haveIds);
++    fail(error);
++  }
++  // "Not used" / "Dead port" also works on empty boxes: a station record is created for them.
++  if (patch.status && patch.status !== 'active') {
++    const missing = ids.filter((id) => !haveIds.includes(id));
++    if (missing.length) {
++      const { error } = await supabase.from('stations').insert(missing.map((id) => ({ box_id: id, workstation_no: id, status: patch.status })));
++      fail(error);
++    }
++  }
++  const { data, error } = await supabase.from('stations').select(COLS).in('box_id', ids);
++  fail(error);
++  res.json(data.map(shape));
++}));
++
+ r.put('/:boxId', validateStation, wrap(async (req, res) => {
+   const { workstationNo, project, mac, ip, specs, status, teamLeader, client } = req.station;
+   const { error } = await supabase.from('stations').upsert({
+diff --git a/frontend/src/App.jsx b/frontend/src/App.jsx
+index 0572a25..695000e 100644
+--- a/frontend/src/App.jsx
++++ b/frontend/src/App.jsx
+@@ -8,6 +8,7 @@ import { setCode } from './api/auth.js';
+ import Login from './components/Login.jsx';
+ import BoxModal from './components/BoxModal.jsx';
+ import { boxesApi } from './api/boxes.js';
++import BulkPanel from './components/BulkPanel.jsx';
+ import { optionsApi } from './api/options.js';
+ import { SEATS } from './data/layout.js';
+ import { findDuplicates, downloadCSV } from './utils/stations.js';
+@@ -25,9 +26,11 @@ export default function App() {
+   const [hidden, setHidden] = useState([]);    // original boxes that were deleted
+   const [options, setOptions] = useState({ team_leader: [], client: [] });
+   const [addMode, setAddMode] = useState(false);
++  const [selectMode, setSelectMode] = useState(false);
++  const [picked, setPicked] = useState([]);      // ids of the selected boxes
+   const [pending, setPending] = useState(null);  // spot chosen for a new box
+   useEffect(() => {
+-    const esc = (e) => e.key === 'Escape' && !pending && setAddMode(false);
++    const esc = (e) => { if (e.key === 'Escape' && !pending) { setAddMode(false); setSelectMode(false); setPicked([]); } };
+     window.addEventListener('keydown', esc);
+     return () => window.removeEventListener('keydown', esc);
+   }, [pending]);
+@@ -90,6 +93,24 @@ export default function App() {
+     setOptions((o) => ({ ...o, [kind]: list }));
+     return list;
+   };
++  const pickedSet = new Set(picked);
++  const toggleSelect = () => { close(); setAddMode(false); setPicked([]); setSelectMode((v) => !v); };
++  const bulkApply = async (changes) => {
++    const list = await api.bulk(picked, changes);
++    setStations((p) => ({ ...p, ...Object.fromEntries(list.map((s) => [s.boxId, s])) }));
++    return `Updated ${list.length} of ${picked.length} boxes.` + (list.length < picked.length ? ' Boxes without a station were skipped.' : '');
++  };
++  const bulkDelete = async () => {
++    if (!confirm(`Delete ${picked.length} boxes? Their station info and remark logs will be deleted too.`)) return;
++    try {
++      await boxesApi.bulkDelete(picked);
++      const own = new Set(boxes.map((b) => b.id));
++      setBoxes((b) => b.filter((x) => !picked.includes(x.id)));
++      setHidden((h) => [...h, ...picked.filter((id) => !own.has(id))]);
++      setStations((s) => Object.fromEntries(Object.entries(s).filter(([id]) => !picked.includes(id))));
++      setPicked([]);
++    } catch (e) { setError(e.message); }
++  };
+   const count = Object.keys(stations).length;
+   const dead = Object.values(stations).filter((s) => s.status === 'dead').length;
+   const unused = Object.values(stations).filter((s) => s.status === 'unused').length;
+@@ -103,14 +124,24 @@ export default function App() {
+         <span className="muted">{count - dead - unused} stations{unused ? ` • ${unused} not used` : ''}{dead ? ` • ${dead} dead ports` : ''}</span>
+         <span className="grow" />
+         <input className="search" placeholder="Search no., project, IP, MAC, specs" value={query} onChange={(e) => setQuery(e.target.value)} />
+-        <button className={addMode ? 'primary' : ''} onClick={() => { close(); setAddMode(!addMode); }}>{addMode ? 'Done adding boxes' : '+ Add box'}</button>
++        <button className={selectMode ? 'primary' : ''} onClick={toggleSelect}>{selectMode ? 'Done selecting' : 'Select multiple'}</button>
++        <button className={addMode ? 'primary' : ''} onClick={() => { close(); setSelectMode(false); setPicked([]); setAddMode(!addMode); }}>{addMode ? 'Done adding boxes' : '+ Add box'}</button>
+         <button onClick={() => downloadCSV(stations)} disabled={!count}>Export CSV</button>
+       </header>
+       {error && <p className="banner">{error}</p>}
+       <main>
+         <FloorPlan stations={stations} selected={active} matches={matches} dups={dups}
+           onSelect={pin} onOpen={(id) => { pin(id); setModal(id); }} onHover={hover} onLeave={leave} onBackground={close}
+-          boxes={boxes} hidden={hidden} addMode={addMode} onPlace={(x, y) => setPending({ x, y })} />
++          boxes={boxes} hidden={hidden} addMode={addMode}
++          selectMode={selectMode} picked={pickedSet}
++          onToggle={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
++          onPickMany={(ids) => setPicked((p) => [...new Set([...p, ...ids])])} onPlace={(x, y) => setPending({ x, y })} />
++        {selectMode && picked.length > 0 && (
++          <div className="popup">
++            <BulkPanel count={picked.length} options={options} onAddOption={addOption}
++              onApply={bulkApply} onDelete={bulkDelete} onClear={() => setPicked([])} />
++          </div>
++        )}
+         {active && (
+           <div className="popup" onMouseEnter={keepOpen} onMouseLeave={leave}>
+             <StationPanel boxId={active} station={stations[active]} isDup={dups.has(active)}
+diff --git a/frontend/src/api/boxes.js b/frontend/src/api/boxes.js
+index c93e44d..16efe8b 100644
+--- a/frontend/src/api/boxes.js
++++ b/frontend/src/api/boxes.js
+@@ -3,6 +3,7 @@ import { http } from './http.js';
+ export const boxesApi = {
+   list: () => http('/api/boxes'),
+   hidden: () => http('/api/boxes/hidden'),
++  bulkDelete: (ids) => http('/api/boxes/bulk-delete', { method: 'POST', body: { ids } }),
+   add: (box) => http('/api/boxes', { method: 'POST', body: box }),
+   remove: (id) => http(`/api/boxes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+ };
+diff --git a/frontend/src/api/stations.js b/frontend/src/api/stations.js
+index c0eaee5..b978f11 100644
+--- a/frontend/src/api/stations.js
++++ b/frontend/src/api/stations.js
+@@ -4,6 +4,7 @@ const call = (url, opts) => http(`/api/stations${url}`, opts);
+ 
+ export const api = {
+   list: () => call(''),
++  bulk: (ids, changes) => call('/bulk', { method: 'POST', body: { ids, changes } }),
+   save: (boxId, data) => call(`/${boxId}`, { method: 'PUT', body: data }),
+   remove: (boxId) => call(`/${boxId}`, { method: 'DELETE' }),
+   addRemark: (boxId, remark) => call(`/${boxId}/remarks`, { method: 'POST', body: remark }),
+diff --git a/frontend/src/components/BulkPanel.jsx b/frontend/src/components/BulkPanel.jsx
+new file mode 100644
+index 0000000..5304f61
+--- /dev/null
++++ b/frontend/src/components/BulkPanel.jsx
+@@ -0,0 +1,37 @@
++import { useState } from 'react';
++import OptionSelect from './OptionSelect.jsx';
++
++export default function BulkPanel({ count, options, onAddOption, onApply, onDelete, onClear }) {
++  const [tl, setTl] = useState('');
++  const [client, setClient] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [msg, setMsg] = useState('');
++
++  const run = async (changes) => {
++    setBusy(true);
++    try { setMsg(await onApply(changes)); } catch (e) { setMsg(e.message); } finally { setBusy(false); }
++  };
++
++  return (
++    <aside className="panel">
++      <header><h2>{count} selected</h2><button className="link" onClick={onClear}>Clear</button></header>
++      <p className="muted">Changes apply to every selected box. Choose "None" and apply to clear a value.</p>
++
++      <OptionSelect label="Team leader" value={tl} options={options.team_leader || []} onChange={setTl} onAdd={(n) => onAddOption('team_leader', n)} />
++      <button style={{ marginTop: 6 }} disabled={busy} onClick={() => run({ teamLeader: tl })}>Apply team leader</button>
++
++      <OptionSelect label="Client" value={client} options={options.client || []} onChange={setClient} onAdd={(n) => onAddOption('client', n)} />
++      <button style={{ marginTop: 6 }} disabled={busy} onClick={() => run({ client })}>Apply client</button>
++
++      <div className="muted" style={{ marginTop: 14 }}>Status</div>
++      <div className="row" style={{ marginTop: 4 }}>
++        {[['active', 'In use'], ['unused', 'Not used'], ['dead', 'Dead port']].map(([v, label]) => (
++          <button key={v} disabled={busy} onClick={() => run({ status: v })}>{label}</button>
++        ))}
++      </div>
++
++      {msg && <p className="muted" style={{ marginTop: 12 }}>{msg}</p>}
++      <button className="danger" style={{ marginTop: 16 }} disabled={busy} onClick={onDelete}>Delete selected boxes</button>
++    </aside>
++  );
++}
+diff --git a/frontend/src/components/FloorPlan.jsx b/frontend/src/components/FloorPlan.jsx
+index 88bd957..dc29389 100644
+--- a/frontend/src/components/FloorPlan.jsx
++++ b/frontend/src/components/FloorPlan.jsx
+@@ -1,13 +1,43 @@
+-import { useState } from 'react';
++import { useRef, useState } from 'react';
+ import { W, H, CW, CH, SEATS, ROOMS, LINES } from '../data/layout.js';
+ import { useZoomPan } from '../hooks/useZoomPan.js';
+ 
+-export default function FloorPlan({ stations, selected, matches, dups, onSelect, onOpen, onHover, onLeave, onBackground, boxes = [], hidden = [], addMode, onPlace }) {
++export default function FloorPlan({ stations, selected, matches, dups, onSelect, onOpen, onHover, onLeave, onBackground, boxes = [], hidden = [], addMode, onPlace, selectMode, picked = new Set(), onToggle, onPickMany }) {
+   const { ref, t, moved, panning, onMouseDown } = useZoomPan(W, H);
+   const [ghost, setGhost] = useState(null);
++  const [mq, setMq] = useState(null);       // selection rectangle while dragging
++  const mqRef = useRef({ moved: false });
+   const all = [...SEATS.filter((s) => !hidden.includes(s.id)), ...boxes.map((b) => ({ id: b.id, x: b.x, y: b.y, w: CW, h: CH, custom: true }))];
+   const overlaps = (x, y) => all.some((s) => x < s.x + s.w - 1 && x + CW > s.x + 1 && y < s.y + s.h - 1 && y + CH > s.y + 1);
+ 
++  const toPlan = (e) => {
++    const r = ref.current.getBoundingClientRect();
++    return { x: (e.clientX - r.left - t.x) / t.k, y: (e.clientY - r.top - t.y) / t.k };
++  };
++  // Select mode: drag a rectangle to select every box it touches.
++  const startMarquee = (e) => {
++    if (e.button !== 0) return;
++    e.preventDefault();
++    const a = toPlan(e);
++    mqRef.current.moved = false;
++    const move = (m) => {
++      const b = toPlan(m);
++      if (Math.abs(b.x - a.x) + Math.abs(b.y - a.y) > 3) mqRef.current.moved = true;
++      setMq({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
++    };
++    const up = (m) => {
++      window.removeEventListener('mousemove', move);
++      window.removeEventListener('mouseup', up);
++      setMq(null);
++      if (!mqRef.current.moved) return;
++      const b = toPlan(m);
++      const [x1, x2] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [y1, y2] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
++      onPickMany(all.filter((s) => s.x < x2 && s.x + s.w > x1 && s.y < y2 && s.y + s.h > y1).map((s) => s.id));
++    };
++    window.addEventListener('mousemove', move);
++    window.addEventListener('mouseup', up);
++  };
++
+   // Add mode: the preview box follows the cursor and snaps next to nearby boxes.
+   const aim = (e) => {
+     if (!addMode) return;
+@@ -26,7 +56,7 @@ export default function FloorPlan({ stations, selected, matches, dups, onSelect,
+   };
+ 
+   return (
+-    <div className={`plan${addMode ? ' addmode' : ''}`} ref={ref} onMouseDown={onMouseDown} onMouseMove={aim} onMouseLeave={() => setGhost(null)}
++    <div className={`plan${addMode ? ' addmode' : ''}${selectMode ? ' selectmode' : ''}`} ref={ref} onMouseDown={selectMode ? startMarquee : onMouseDown} onMouseMove={aim} onMouseLeave={() => setGhost(null)}
+          onClick={() => { if (moved.current) return; if (addMode) { if (ghost && !ghost.bad) onPlace(ghost.x, ghost.y); } else onBackground(); }}>
+       <svg width={W} height={H} style={{ transform: `translate(${t.x}px,${t.y}px) scale(${t.k})`, transformOrigin: '0 0' }}>
+         <rect x="0" y="5" width="1557" height="514" className="wall" />
+@@ -43,11 +73,11 @@ export default function FloorPlan({ stations, selected, matches, dups, onSelect,
+         ))}
+         {all.map((s) => {
+           const st = stations[s.id];
+-          const cls = ['seat', s.custom && 'custom', st && 'used', st?.status && st.status !== 'active' && st.status, matches.has(s.id) && 'match', dups.has(s.id) && 'dup', selected === s.id && 'sel'].filter(Boolean).join(' ');
++          const cls = ['seat', s.custom && 'custom', picked.has(s.id) && 'picked', st && 'used', st?.status && st.status !== 'active' && st.status, matches.has(s.id) && 'match', dups.has(s.id) && 'dup', selected === s.id && 'sel'].filter(Boolean).join(' ');
+           return (
+             <g key={s.id} className={cls}
+-               onClick={(e) => { e.stopPropagation(); if (!moved.current) onSelect(s.id); }}
+-               onMouseEnter={() => !panning.current && onHover(s.id)}
++               onClick={(e) => { e.stopPropagation(); if (selectMode) { if (!mqRef.current.moved) onToggle(s.id); } else if (!moved.current) onSelect(s.id); }}
++               onMouseEnter={() => !selectMode && !panning.current && onHover(s.id)}
+                onMouseLeave={onLeave}
+                onDoubleClick={() => onOpen(s.id)}>
+               <rect x={s.x} y={s.y} width={s.w} height={s.h} />
+@@ -57,10 +87,12 @@ export default function FloorPlan({ stations, selected, matches, dups, onSelect,
+             </g>
+           );
+         })}
++        {mq && <rect className="marquee" x={Math.min(mq.x1, mq.x2)} y={Math.min(mq.y1, mq.y2)} width={Math.abs(mq.x2 - mq.x1)} height={Math.abs(mq.y2 - mq.y1)} />}
+         {addMode && ghost && <rect x={ghost.x} y={ghost.y} width={CW} height={CH} className={`ghost${ghost.bad ? ' bad' : ''}`} />}
+       </svg>
+       <div className="hint">{addMode
+         ? 'Click an empty spot to place a new box (it snaps next to nearby boxes) • Esc to stop'
++        : selectMode ? 'Click boxes or drag a rectangle to select several • Esc to stop'
+         : 'Scroll to zoom • hold left click and drag to move • hover a box for info • click to keep it open • double-click to edit'}</div>
+     </div>
+   );
+diff --git a/frontend/src/styles.css b/frontend/src/styles.css
+index fc268cf..94f5b04 100644
+--- a/frontend/src/styles.css
++++ b/frontend/src/styles.css
+@@ -70,3 +70,9 @@ main { position:relative; }
+ .unusednote { background: #eceff3; color: #4a5562; padding: 6px 10px; border-radius: 6px; margin: 8px 0; font-weight: 600; }
+ 
+ .modal { max-height: 92vh; overflow: auto; }
++
++.plan.selectmode { cursor: crosshair; }
++.seat.picked rect { stroke: #1a5fd0; stroke-width: 2.5; }
++.seat.picked:not(.used):not(.dead):not(.unused) rect { fill: #dbe8ff; }
++.marquee { fill: #1a5fd022; stroke: #1a5fd0; stroke-dasharray: 4 3; pointer-events: none; }
++.panel label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); margin-top: 10px; }

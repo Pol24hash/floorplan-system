@@ -14,10 +14,10 @@ export function findDuplicates(stations) {
 
 export function downloadCSV(stations) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Box', 'Workstation No.', 'Project', 'MAC', 'IP', 'Specs', 'Latest remark']];
+  const rows = [['Box', 'Workstation No.', 'Project', 'Team leader', 'Client', 'Status', 'MAC', 'IP', 'Specs', 'Latest remark']];
   Object.values(stations).forEach((s) => {
     const last = s.remarks.at(-1);
-    rows.push([s.boxId, s.workstationNo, s.project, s.mac, s.ip, s.specs, last ? `${last.date}: ${last.text}` : '']);
+    rows.push([s.boxId, s.workstationNo, s.project, s.teamLeader, s.client, ({ dead: 'Dead port', unused: 'Not used' }[s.status] || 'In use'), s.mac, s.ip, s.specs, last ? `${last.date}: ${last.text}` : '']);
   });
   const blob = new Blob([rows.map((r) => r.map(q).join(',')).join('\n')], { type: 'text/csv' });
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'workstations.csv' });

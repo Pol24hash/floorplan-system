@@ -10,6 +10,9 @@ export function validateStation(req, _res, next) {
     ip: String(b.ip ?? '').trim(),
     specs: String(b.specs ?? '').trim(),
     project: String(b.project ?? '').trim(),
+    status: ['active', 'unused', 'dead'].includes(b.status) ? b.status : 'active',
+    teamLeader: String(b.teamLeader ?? '').trim(),
+    client: String(b.client ?? '').trim(),
   };
   if (!s.workstationNo) return next(bad('Workstation no. is required.'));
   if (s.mac && !MAC.test(s.mac)) return next(bad('MAC must look like AA:BB:CC:DD:EE:FF.'));

@@ -1,16 +1,10 @@
-async function call(url, opts = {}) {
-  const res = await fetch(`/api/stations${url}`, {
-    headers: { 'Content-Type': 'application/json' }, ...opts,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
-  if (res.status === 204) return null;
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
-  return data;
-}
+import { http } from './http.js';
+
+const call = (url, opts) => http(`/api/stations${url}`, opts);
 
 export const api = {
   list: () => call(''),
+  bulk: (ids, changes) => call('/bulk', { method: 'POST', body: { ids, changes } }),
   save: (boxId, data) => call(`/${boxId}`, { method: 'PUT', body: data }),
   remove: (boxId) => call(`/${boxId}`, { method: 'DELETE' }),
   addRemark: (boxId, remark) => call(`/${boxId}/remarks`, { method: 'POST', body: remark }),

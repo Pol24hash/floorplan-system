@@ -54,3 +54,25 @@ select { width:100%; padding:7px 9px; border:1px solid var(--line); border-radiu
 main { position:relative; }
 .popup { position:absolute; top:12px; right:12px; width:min(340px, 92%); max-height:calc(100% - 24px); display:flex; z-index:5; }
 .popup .panel { width:100%; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px #0003; }
+
+.plan.addmode { cursor: crosshair; }
+.addmode .seat { pointer-events: none; }
+.ghost { fill: #1a5fd033; stroke: #1a5fd0; stroke-width: 1.5; pointer-events: none; }
+.ghost.bad { fill: #c0392b33; stroke: var(--warn); }
+
+.seat.dead:not(.match) rect { fill: #e5534b; }
+.seat.dead:not(.match) text { fill: #fff; }
+.deadnote { background: #fdecea; color: var(--warn); padding: 6px 10px; border-radius: 6px; margin: 8px 0; font-weight: 600; }
+.modal .check { flex-direction: row; align-items: center; gap: 8px; color: var(--ink); font-size: 14px; }
+.modal .check input { width: auto; }
+
+.seat.unused:not(.match) rect { fill: #c4cad3; }
+.unusednote { background: #eceff3; color: #4a5562; padding: 6px 10px; border-radius: 6px; margin: 8px 0; font-weight: 600; }
+
+.modal { max-height: 92vh; overflow: auto; }
+
+.plan.selectmode { cursor: crosshair; }
+.seat.picked rect { stroke: #1a5fd0; stroke-width: 2.5; }
+.seat.picked:not(.used):not(.dead):not(.unused) rect { fill: #dbe8ff; }
+.marquee { fill: #1a5fd022; stroke: #1a5fd0; stroke-dasharray: 4 3; pointer-events: none; }
+.panel label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); margin-top: 10px; }
