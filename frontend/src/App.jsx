@@ -2,21 +2,33 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import FloorPlan from './components/FloorPlan.jsx';
 import StationPanel from './components/StationPanel.jsx';
 import StationModal from './components/StationModal.jsx';
-import { api } from './api/stations.js';
-import { projectsApi } from './api/projects.js';
-import { setCode } from './api/auth.js';
 import Login from './components/Login.jsx';
+import AccountModal from './components/AccountModal.jsx';
+import Dashboard from './components/Dashboard.jsx';
+import ViewBar, { COLOR_FIELDS } from './components/ViewBar.jsx';
 import BoxModal from './components/BoxModal.jsx';
-import { boxesApi } from './api/boxes.js';
 import BulkPanel from './components/BulkPanel.jsx';
 import ZoneModal from './components/ZoneModal.jsx';
 import ZonePanel from './components/ZonePanel.jsx';
+import { api } from './api/stations.js';
+import { projectsApi } from './api/projects.js';
+import { boxesApi } from './api/boxes.js';
 import { zonesApi } from './api/zones.js';
 import { optionsApi } from './api/options.js';
+import { getToken, getUser, clearSession } from './api/auth.js';
 import { SEATS, CW, CH } from './data/layout.js';
-import { findDuplicates, downloadCSV } from './utils/stations.js';
+import { findDuplicates, colorize, matchesFilters, STATUS_LABEL, downloadCSV, downloadXlsx } from './utils/stations.js';
+
+const NO_FILTERS = { project: '', teamLeader: '', client: '', status: '' };
 
 export default function App() {
+  const [user, setUser] = useState(getUser());
+  const [locked, setLocked] = useState(!getToken());
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [view, setView] = useState('plan');          // 'plan' | 'dash'
+  const [colorBy, setColorBy] = useState('status');
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [viewOpen, setViewOpen] = useState(false);
   const [stations, setStations] = useState({});
   const [active, setActive] = useState(null);   // box shown in the popup
   const [pinned, setPinned] = useState(false);   // true after a click: popup stays open
@@ -26,7 +38,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [projects, setProjects] = useState([]);
   const [boxes, setBoxes] = useState([]);        // boxes added on top of the Excel layout
-  const [hidden, setHidden] = useState([]);    // original boxes that were deleted
+  const [hidden, setHidden] = useState([]);      // original boxes that were deleted
   const [options, setOptions] = useState({ team_leader: [], client: [] });
   const [addMode, setAddMode] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
@@ -37,32 +49,35 @@ export default function App() {
   const [focus, setFocus] = useState(null);            // project currently zoomed in
   const [picked, setPicked] = useState([]);      // ids of the selected boxes
   const [pending, setPending] = useState(null);  // spot chosen for a new box
+  const canEdit = !!user && user.role !== 'viewer';
+
   useEffect(() => {
     const esc = (e) => { if (e.key === 'Escape' && !pending && !pendingZone) { setAddMode(false); setSelectMode(false); setPicked([]); setZoneMode(false); setSelectedZone(null); setFocus(null); } };
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [pending, pendingZone]);
 
-  const [locked, setLocked] = useState(false);
   const load = async () => {
-    try { setStations(await api.list()); setProjects(await projectsApi.list()); setBoxes(await boxesApi.list().catch(() => [])); setHidden(await boxesApi.hidden().catch(() => [])); setZones(await zonesApi.list().catch(() => []));
+    try {
+      setStations(await api.list()); setProjects(await projectsApi.list());
+      setBoxes(await boxesApi.list().catch(() => [])); setHidden(await boxesApi.hidden().catch(() => [])); setZones(await zonesApi.list().catch(() => []));
       setOptions({ team_leader: await optionsApi.list('team_leader').catch(() => []), client: await optionsApi.list('client').catch(() => []) });
-      setLocked(false); setError(''); return ''; }
-    catch (e) {
-      if (e.status === 401) { setLocked(true); return 'Wrong access code. Try again.'; }
+      setLocked(false); setError(''); return '';
+    } catch (e) {
+      if (e.status === 401) { clearSession(); setUser(null); setLocked(true); return 'Please log in.'; }
       const msg = `Server problem: ${e.message}`;
       setError(msg);
       return msg;
     }
   };
-  useEffect(() => { load(); }, []);
-
+  useEffect(() => { if (getToken()) load(); }, []);
 
   const dups = useMemo(() => findDuplicates(stations), [stations]);
+  const { colors, legend } = useMemo(() => colorize(stations, colorBy), [stations, colorBy]);
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return new Set();
-    return new Set(Object.values(stations).filter((s) => [s.workstationNo, s.project, s.teamLeader, s.client, s.ip, s.mac, s.specs, ({ dead: 'dead port', unused: 'not used' }[s.status] || '')].some((v) => (v || '').toLowerCase().includes(q))).map((s) => s.boxId));
+    return new Set(Object.values(stations).filter((s) => [s.workstationNo, s.project, s.teamLeader, s.client, s.ip, s.mac, s.hostname, s.assetTag, s.serialNo, s.specs, STATUS_LABEL[s.status]].some((v) => (v || '').toLowerCase().includes(q))).map((s) => s.boxId));
   }, [stations, query]);
 
   const put = (s) => setStations((p) => ({ ...p, [s.boxId]: s }));
@@ -75,6 +90,7 @@ export default function App() {
   const keepOpen = () => clearTimeout(timers.current.close);
   const pin = (id) => { clear(); setPinned(true); setActive(id); };
   const close = () => { clear(); setPinned(false); setActive(null); };
+  const logout = () => { clearSession(); setUser(null); setLocked(true); setStations({}); setAccountOpen(false); close(); };
   const suggestId = () => {
     const nums = [...SEATS.map((s) => s.id), ...boxes.map((b) => b.id)].map(Number).filter((n) => Number.isFinite(n) && n < 1000);
     return String(Math.max(0, ...nums) + 1);
@@ -155,65 +171,105 @@ export default function App() {
     setStations((p) => ({ ...p, ...Object.fromEntries(list.map((s) => [s.boxId, s])) }));
     return `Project "${z.project}" set on ${list.length} stations.`;
   };
+
+  // ---- colors, filters, exports ----
   const count = Object.keys(stations).length;
   const dead = Object.values(stations).filter((s) => s.status === 'dead').length;
   const unused = Object.values(stations).filter((s) => s.status === 'unused').length;
+  const filtersActive = Object.values(filters).some(Boolean);
+  const isFaded = (id) => filtersActive && !matchesFilters(stations[id], filters);
+  const shownCount = filtersActive ? Object.values(stations).filter((s) => matchesFilters(s, filters)).length : count;
+  const drill = (field, value) => { setFilters({ ...NO_FILTERS, [field]: value }); setViewOpen(true); setView('plan'); };
+  const menu = (fn) => (e) => { e.currentTarget.closest('details').open = false; fn(); };
+  const exportXlsx = async () => { try { await downloadXlsx(); } catch (e) { setError(e.message); } };
+  const printPlan = () => { close(); setFocus(null); setView('plan'); setTimeout(() => window.print(), 400); };
 
-  if (locked) return <Login onSubmit={async (c) => { setCode(c); return load(); }} />;
+  if (locked) return <Login onDone={(u) => { setUser(u); setLocked(false); load(); }} />;
 
   return (
     <div className="app">
       <header className="top">
         <h1>Workstation inventory</h1>
+        <nav className="tabs">
+          <button className={view === 'plan' ? 'primary' : ''} onClick={() => setView('plan')}>Floor plan</button>
+          <button className={view === 'dash' ? 'primary' : ''} onClick={() => { close(); setView('dash'); }}>Dashboard</button>
+        </nav>
         <span className="muted">{count - dead - unused} stations{unused ? ` • ${unused} not used` : ''}{dead ? ` • ${dead} dead ports` : ''}</span>
         <span className="grow" />
-        <input className="search" placeholder="Search no., project, IP, MAC, specs" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <button className={selectMode ? 'primary' : ''} onClick={toggleSelect}>{selectMode ? 'Done selecting' : 'Select multiple'}</button>
-        <button className={addMode ? 'primary' : ''} onClick={() => { close(); setSelectMode(false); setZoneMode(false); setPicked([]); setAddMode(!addMode); }}>{addMode ? 'Done adding boxes' : '+ Add box'}</button>
-        {zoneProjects.length > 0 && (
-          <select value={focus || ''} onChange={(e) => { close(); setFocus(e.target.value || null); }} title="Zoom in on a project">
-            <option value="">Full plan</option>
-            {zoneProjects.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+        {view === 'plan' && (
+          <>
+            <input className="search" placeholder="Search no., project, IP, MAC, specs" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <button className={viewOpen || filtersActive || colorBy !== 'status' ? 'primary' : ''} onClick={() => setViewOpen((v) => !v)}>Color / filter</button>
+            {canEdit && <button className={selectMode ? 'primary' : ''} onClick={toggleSelect}>{selectMode ? 'Done selecting' : 'Select multiple'}</button>}
+            {canEdit && <button className={addMode ? 'primary' : ''} onClick={() => { close(); setSelectMode(false); setZoneMode(false); setPicked([]); setAddMode(!addMode); }}>{addMode ? 'Done adding boxes' : '+ Add box'}</button>}
+            {zoneProjects.length > 0 && (
+              <select value={focus || ''} onChange={(e) => { close(); setFocus(e.target.value || null); }} title="Zoom in on a project">
+                <option value="">Full plan</option>
+                {zoneProjects.map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            )}
+            {canEdit && <button className={zoneMode ? 'primary' : ''} onClick={toggleZones}>{zoneMode ? 'Done editing areas' : 'Project areas'}</button>}
+          </>
         )}
-        <button className={zoneMode ? 'primary' : ''} onClick={toggleZones}>{zoneMode ? 'Done editing areas' : 'Project areas'}</button>
-        <button onClick={() => downloadCSV(stations)} disabled={!count}>Export CSV</button>
+        <details className="menu">
+          <summary>Export</summary>
+          <div>
+            <button onClick={menu(() => downloadCSV(stations))} disabled={!count}>CSV</button>
+            <button onClick={menu(exportXlsx)}>Excel (.xlsx)</button>
+            <button onClick={menu(printPlan)}>Print floor plan / PDF</button>
+          </div>
+        </details>
+        <button className="link" onClick={() => setAccountOpen(true)}>{user?.username} ({user?.role})</button>
       </header>
       {error && <p className="banner">{error}</p>}
-      <main>
-        <FloorPlan stations={stations} selected={active} matches={matches} dups={dups}
-          onSelect={pin} onOpen={(id) => { pin(id); setModal(id); }} onHover={hover} onLeave={leave} onBackground={close}
-          boxes={boxes} hidden={hidden} addMode={addMode}
-          selectMode={selectMode} picked={pickedSet}
-          onToggle={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
-          onPickMany={(ids) => setPicked((p) => [...new Set([...p, ...ids])])}
-          zones={zones} zoneMode={zoneMode} selectedZone={selectedZone} focus={focus}
-          onFocus={(p) => { close(); setFocus(p); }} onDrawZone={setPendingZone} onPickZone={setSelectedZone} onPlace={(x, y) => setPending({ x, y })} />
-        {zoneMode && zone && (
-          <div className="popup">
-            <ZonePanel key={zone.id} zone={zone} projects={projects} count={inside(zone).filter((id) => stations[id]).length}
-              onAddProject={addProject} onSaveProject={(p) => changeZoneProject(zone.id, p)}
-              onApply={() => applyProjectInside(zone)} onDelete={() => deleteZone(zone.id)} onClose={() => setSelectedZone(null)} />
-          </div>
-        )}
-        {selectMode && picked.length > 0 && (
-          <div className="popup">
-            <BulkPanel count={picked.length} options={options} onAddOption={addOption}
-              onApply={bulkApply} onDelete={bulkDelete} onClear={() => setPicked([])} />
-          </div>
-        )}
-        {active && (
-          <div className="popup" onMouseEnter={keepOpen} onMouseLeave={leave}>
-            <StationPanel boxId={active} station={stations[active]} isDup={dups.has(active)}
-              onEdit={(id) => { pin(id); setModal(id); }} onChange={put} onClose={close}
-              custom={boxes.some((b) => b.id === active)} onRemoveBox={removeBox}
-              onSave={(id, d) => save(id, d).catch((e) => setError(e.message))} />
-          </div>
-        )}
-      </main>
+      {view === 'plan' && viewOpen && (
+        <ViewBar colorBy={colorBy} onColorBy={setColorBy} filters={filters} onFilters={setFilters} shown={shownCount} total={count}
+          lists={{ projects, teamLeaders: options.team_leader, clients: options.client }} />
+      )}
+      <div className="printtitle">Workstation floor plan · {new Date().toLocaleDateString()}</div>
+      {view === 'dash' ? <Dashboard stations={stations} onDrill={drill} /> : (
+        <main>
+          {(colorBy !== 'status' || viewOpen) && legend.length > 0 && (
+            <div className="legend">
+              <b>{COLOR_FIELDS[colorBy]}</b>
+              {legend.map((l) => <div key={l.label}><i style={{ background: l.color }} />{l.label}<span>{l.count}</span></div>)}
+            </div>
+          )}
+          <FloorPlan stations={stations} selected={active} matches={matches} dups={dups}
+            colors={colors} isFaded={isFaded}
+            onSelect={pin} onOpen={(id) => { pin(id); if (canEdit) setModal(id); }} onHover={hover} onLeave={leave} onBackground={close}
+            boxes={boxes} hidden={hidden} addMode={addMode}
+            selectMode={selectMode} picked={pickedSet}
+            onToggle={(id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))}
+            onPickMany={(ids) => setPicked((p) => [...new Set([...p, ...ids])])}
+            zones={zones} zoneMode={zoneMode} selectedZone={selectedZone} focus={focus}
+            onFocus={(p) => { close(); setFocus(p); }} onDrawZone={setPendingZone} onPickZone={setSelectedZone} onPlace={(x, y) => setPending({ x, y })} />
+          {zoneMode && zone && (
+            <div className="popup">
+              <ZonePanel key={zone.id} zone={zone} projects={projects} count={inside(zone).filter((id) => stations[id]).length}
+                onAddProject={addProject} onSaveProject={(p) => changeZoneProject(zone.id, p)}
+                onApply={() => applyProjectInside(zone)} onDelete={() => deleteZone(zone.id)} onClose={() => setSelectedZone(null)} />
+            </div>
+          )}
+          {selectMode && picked.length > 0 && (
+            <div className="popup">
+              <BulkPanel count={picked.length} options={options} onAddOption={addOption}
+                onApply={bulkApply} onDelete={bulkDelete} onClear={() => setPicked([])} />
+            </div>
+          )}
+          {active && (
+            <div className="popup" onMouseEnter={keepOpen} onMouseLeave={leave}>
+              <StationPanel boxId={active} station={stations[active]} isDup={dups.has(active)} canEdit={canEdit}
+                onEdit={(id) => { pin(id); setModal(id); }} onChange={put} onClose={close} onRemoveBox={removeBox}
+                onSave={(id, d) => save(id, d).catch((e) => setError(e.message))} />
+            </div>
+          )}
+        </main>
+      )}
       {pendingZone && <ZoneModal projects={projects} onAddProject={addProject} onSave={saveZone} onClose={() => setPendingZone(null)} />}
       {pending && <BoxModal suggest={suggestId()} onSave={saveBox} onClose={() => setPending(null)} />}
       {modal && <StationModal key={modal} boxId={modal} station={stations[modal]} projects={projects} onAddProject={addProject} options={options} onAddOption={addOption} onSave={save} onRemove={remove} onClose={() => setModal(null)} />}
+      {accountOpen && <AccountModal user={user} onClose={() => setAccountOpen(false)} onLogout={logout} />}
     </div>
   );
 }

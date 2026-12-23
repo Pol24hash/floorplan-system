@@ -1,21 +1,42 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { http } from '../api/http.js';
+import { setSession } from '../api/auth.js';
 
-export default function Login({ onSubmit }) {
-  const [code, setCode] = useState('');
+export default function Login({ onDone }) {
+  const [hasUsers, setHasUsers] = useState(null);
+  const [f, setF] = useState({ username: '', password: '', confirm: '', code: '' });
   const [err, setErr] = useState('');
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+
+  useEffect(() => { http('/api/auth/status').then((s) => setHasUsers(s.hasUsers)).catch((e) => setErr(e.message)); }, []);
+
   const submit = async (e) => {
     e.preventDefault();
     setErr('');
-    const msg = await onSubmit(code.trim());
-    if (msg) setErr(msg);
+    try {
+      if (!hasUsers && f.password !== f.confirm) throw new Error('The two passwords are different.');
+      const res = await http(hasUsers ? '/api/auth/login' : '/api/auth/setup', { method: 'POST', body: { username: f.username, password: f.password, code: f.code } });
+      setSession(res.token, res.user);
+      onDone(res.user);
+    } catch (x) { setErr(x.message); }
   };
+
   return (
     <div className="backdrop" style={{ background: 'var(--bg)' }}>
       <form className="modal" onSubmit={submit}>
         <h2>Workstation inventory</h2>
-        <label>Access code<input type="password" value={code} onChange={(e) => setCode(e.target.value)} autoFocus /></label>
+        {hasUsers === null && !err && <p className="muted">Loading…</p>}
+        {hasUsers === false && <p className="muted">No accounts yet. Create the first account. It becomes the admin.</p>}
+        {hasUsers !== null && (
+          <>
+            <label>Username<input value={f.username} onChange={set('username')} autoFocus autoComplete="username" /></label>
+            <label>Password<input type="password" value={f.password} onChange={set('password')} autoComplete={hasUsers ? 'current-password' : 'new-password'} /></label>
+            {!hasUsers && <label>Repeat password<input type="password" value={f.confirm} onChange={set('confirm')} autoComplete="new-password" /></label>}
+            {!hasUsers && <label>Setup code (the ACCESS_CODE set on the server)<input type="password" value={f.code} onChange={set('code')} /></label>}
+            <button className="primary">{hasUsers ? 'Log in' : 'Create admin account'}</button>
+          </>
+        )}
         {err && <p className="error">{err}</p>}
-        <button className="primary">Open</button>
       </form>
     </div>
   );

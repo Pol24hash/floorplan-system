@@ -8,7 +8,7 @@ const zoneColor = (p) => COLORS[[...p].reduce((n, c) => n + c.charCodeAt(0), 0) 
 export default function FloorPlan({
   stations, selected, matches, dups, onSelect, onOpen, onHover, onLeave, onBackground,
   boxes = [], hidden = [], addMode, onPlace, selectMode, picked = new Set(), onToggle, onPickMany,
-  zones = [], zoneMode, selectedZone, focus, onFocus, onDrawZone, onPickZone,
+  zones = [], zoneMode, selectedZone, focus, onFocus, onDrawZone, onPickZone, colors = {}, isFaded = () => false,
 }) {
   const { ref, t, moved, panning, onMouseDown, animateTo, viewFor, fitTarget } = useZoomPan(W, H);
   const [ghost, setGhost] = useState(null);
@@ -105,17 +105,18 @@ export default function FloorPlan({
 
   const renderSeat = (s) => {
     const st = stations[s.id];
-    const cls = ['seat', s.custom && 'custom', picked.has(s.id) && 'picked', st && 'used', st?.status && st.status !== 'active' && st.status, matches.has(s.id) && 'match', dups.has(s.id) && 'dup', selected === s.id && 'sel', shown && !inScope(s) && 'dim'].filter(Boolean).join(' ');
+    const cls = ['seat', s.custom && 'custom', picked.has(s.id) && 'picked', st && 'used', st?.status && st.status !== 'active' && st.status, matches.has(s.id) && 'match', dups.has(s.id) && 'dup', selected === s.id && 'sel', shown && !inScope(s) && 'dim', isFaded(s.id) && 'faded'].filter(Boolean).join(' ');
     return (
       <g key={s.id} className={cls}
          onClick={(e) => { e.stopPropagation(); if (selectMode) { if (!mqRef.current.moved) onToggle(s.id); } else if (!moved.current) onSelect(s.id); }}
          onMouseEnter={() => !selectMode && !panning.current && onHover(s.id)}
          onMouseLeave={onLeave}
          onDoubleClick={(e) => { if (e.shiftKey) return; e.stopPropagation(); onOpen(s.id); }}>
-        <rect x={s.x} y={s.y} width={s.w} height={s.h} />
-        <text x={s.x + s.w / 2} y={s.y + s.h / 2 + 0.5} dominantBaseline="middle" textAnchor="middle">
+        <rect x={s.x} y={s.y} width={s.w} height={s.h} style={colors[s.id] && !matches.has(s.id) ? { fill: colors[s.id] } : undefined} />
+        <text x={s.x + s.w / 2} y={s.y + s.h / 2 + 0.5} dominantBaseline="middle" textAnchor="middle" style={colors[s.id] ? { fill: '#222' } : undefined}>
           {st ? st.workstationNo : s.id}
         </text>
+        {st?.remarks?.some((m) => m.status === 'open') && <circle cx={s.x + s.w - 3} cy={s.y + 3} r="2.2" className="opendot" />}
       </g>
     );
   };
@@ -126,7 +127,7 @@ export default function FloorPlan({
     <div className={`plan${addMode ? ' addmode' : ''}${selectMode ? ' selectmode' : ''}${zoneMode ? ' zonemode' : ''}`} ref={ref}
          onMouseDown={selectMode || zoneMode ? startMarquee : onMouseDown} onMouseMove={aim} onMouseLeave={() => setGhost(null)} onDoubleClick={dbl}
          onClick={() => { if (moved.current) return; if (addMode) { if (ghost && !ghost.bad) onPlace(ghost.x, ghost.y); } else onBackground(); }}>
-      <svg width={W} height={H} style={{ transform: `translate(${t.x}px,${t.y}px) scale(${t.k})`, transformOrigin: '0 0' }}>
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ transform: `translate(${t.x}px,${t.y}px) scale(${t.k})`, transformOrigin: '0 0' }}>
         <defs>
           <filter id="dimblur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={2.5 * dim} /></filter>
         </defs>

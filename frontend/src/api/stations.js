@@ -8,5 +8,6 @@ export const api = {
   save: (boxId, data) => call(`/${boxId}`, { method: 'PUT', body: data }),
   remove: (boxId) => call(`/${boxId}`, { method: 'DELETE' }),
   addRemark: (boxId, remark) => call(`/${boxId}/remarks`, { method: 'POST', body: remark }),
+  setRemarkStatus: (boxId, id, status) => call(`/${boxId}/remarks/${id}`, { method: 'PUT', body: { status } }),
   deleteRemark: (boxId, id) => call(`/${boxId}/remarks/${id}`, { method: 'DELETE' }),
 };

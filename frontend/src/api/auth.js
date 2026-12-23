@@ -1,4 +1,6 @@
-// sessionStorage = the code is forgotten when the tab is closed (refreshing the tab keeps it).
-localStorage.removeItem('accessCode'); // clear codes saved by the older version
-export const setCode = (c) => sessionStorage.setItem('accessCode', c);
-export const authHeader = () => ({ 'x-access-code': sessionStorage.getItem('accessCode') || '' });
+// sessionStorage: the login is forgotten when the tab is closed.
+export const getToken = () => sessionStorage.getItem('token') || '';
+export const getUser = () => { try { return JSON.parse(sessionStorage.getItem('user')); } catch { return null; } };
+export const setSession = (token, user) => { sessionStorage.setItem('token', token); sessionStorage.setItem('user', JSON.stringify(user)); };
+export const clearSession = () => { sessionStorage.removeItem('token'); sessionStorage.removeItem('user'); };
+export const authHeader = () => ({ Authorization: `Bearer ${getToken()}` });

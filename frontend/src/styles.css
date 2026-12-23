@@ -84,3 +84,60 @@ main { position:relative; }
 .zone.sel rect { stroke-width: 3; fill-opacity: .22; }
 .focusbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 6px 8px 6px 16px; box-shadow: 0 6px 20px #0002; cursor: default; }
 .top select { width: auto; padding: 6px 8px; }
+
+/* ---- v2: accounts, dashboard, color/filter, print ---- */
+.top { flex-wrap: wrap; }
+.tabs { display: flex; gap: 4px; }
+.viewbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 8px 16px; background: #fff; border-bottom: 1px solid var(--line); }
+.viewbar label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.viewbar select { width: auto; padding: 4px 8px; }
+.legend { position: absolute; top: 12px; left: 12px; z-index: 4; max-height: 60%; overflow: auto; min-width: 150px; background: #fffffff2; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 12px; box-shadow: 0 4px 14px #0002; }
+.legend div { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.legend i { width: 12px; height: 12px; border: 1px solid #0003; border-radius: 2px; flex: none; }
+.legend span { color: var(--muted); margin-left: auto; padding-left: 10px; }
+.seat.faded { opacity: .16; }
+.opendot { fill: #f59e0b; stroke: #fff; stroke-width: .6; pointer-events: none; }
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu div { position: absolute; right: 0; top: 110%; z-index: 20; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0003; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 190px; }
+.menu div button { text-align: left; border: 0; }
+.modal.wide { width: min(600px, 94vw); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.span2 { grid-column: 1 / -1; }
+.sub { margin: 6px 0 0; font-size: 13px; }
+.tag { font-size: 11px; padding: 1px 7px; border-radius: 999px; background: #eceff3; color: #4a5562; }
+.tag.open { background: #fff4d6; color: #8a5a00; }
+.logs form select { width: 100%; }
+.hist { list-style: none; padding: 0; margin: 8px 0 0; }
+.hist li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.hist small { color: var(--muted); display: block; }
+.users { list-style: none; padding: 0; margin: 8px 0 12px; }
+.users li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.users select { width: auto; padding: 4px 8px; }
+.users b { min-width: 110px; }
+.dash { flex: 1; overflow: auto; padding: 16px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-content: start; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.card h3 { margin: 0 0 10px; font-size: 14px; }
+.wide-card { grid-column: 1 / -1; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; margin-top: 10px; }
+.stat { font-size: 12px; color: var(--muted); }
+.stat b { display: block; font-size: 26px; color: var(--ink); }
+.rowbar { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; padding: 5px 4px; cursor: pointer; border-radius: 4px; }
+.rowbar:hover { background: #f3f5f7; }
+.bar { grid-column: 1 / 3; height: 6px; background: #eceff3; border-radius: 3px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.printtitle { display: none; font-weight: 700; font-size: 18px; margin-bottom: 6px; }
+@media print {
+  @page { size: A3 landscape; margin: 8mm; }
+  .top, .viewbar, .popup, .hint, .focusbar, .banner, .noprint, .backdrop { display: none !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .app { height: auto; display: block; }
+  main { display: block; }
+  .printtitle { display: block; }
+  .plan { overflow: visible; background: #fff; cursor: default; }
+  .plan svg { transform: none !important; width: 100% !important; height: auto !important; }
+  .legend { position: static; max-height: none; box-shadow: none; margin-bottom: 6px; }
+  .dash { overflow: visible; display: block; }
+  .card { break-inside: avoid; margin-bottom: 10px; }
+}
