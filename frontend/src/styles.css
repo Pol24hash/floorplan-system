@@ -236,7 +236,7 @@ main { position:relative; }
 .dash .muted { color: #9b97b8; }
 .dash .rowbar:hover { background: #ffffff10; }
 .dash .bar { background: #ffffff1a; }
-.dash .bar i { background: linear-gradient(90deg, #8b5cf6, #6d28d9); }
+.dash .bar i { background: linear-gradient(90deg, #8b5cf6, #6d28d9); width: 0; transition: width 1.1s cubic-bezier(.2,.8,.2,1) .3s; }
 .dash .hist li { border-color: #ffffff1a; }
 .dash .hist small { color: #9b97b8; }
 .dash .tag { background: #ffffff1a; color: #d8d3f5; }
@@ -293,3 +293,56 @@ main { position:relative; }
 .checks .pill.deployed { background: #8b5cf633; color: #5b21b6; }
 .checks .pill.unused { background: #eceff3; color: #4a5562; }
 .checks .pill.dead { background: #fdecea; color: #c0392b; }
+
+/* ---- v5: animations ---- */
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes popIn { from { opacity: 0; transform: translateY(14px) scale(.96); } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(18px); } }
+@keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(12px); } }
+@keyframes pageIn { from { opacity: 0; transform: translateY(10px); } }
+@keyframes rowIn { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ringFloat { 0%, 100% { transform: rotate(-24deg) scaleY(.42) translateY(0); } 50% { transform: rotate(-20deg) scaleY(.42) translateY(-16px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes selPulse { 50% { stroke-width: 4; } }
+
+.content > main, .content > .dash { animation: pageIn .4s ease backwards; }
+.backdrop { animation: fadeIn .2s ease backwards; }
+.modal, .logincard { animation: popIn .26s cubic-bezier(.2, .9, .3, 1.1) backwards; }
+.popup { animation: slideIn .25s ease backwards; }
+.viewbar, .banner { animation: slideDown .25s ease backwards; }
+.legend { animation: fadeUp .3s ease backwards; }
+.focusbar { animation: fadeIn .4s ease backwards; }
+.ring { animation: ringFloat 16s ease-in-out infinite; }
+.loop circle:first-child { transform-origin: 150px 150px; animation: spin 60s linear infinite; }
+.rowin { animation: rowIn .4s ease backwards; animation-delay: calc(var(--i, 0) * 22ms); }
+
+button, .menu summary { transition: border-color .15s, background-color .15s, color .15s, transform .12s, box-shadow .15s, filter .15s; }
+button:active:not(:disabled) { transform: scale(.97); }
+.btn-primary:hover { transform: translateY(-1px); box-shadow: 0 8px 22px #8b5cf655; }
+.btn-ghost:hover { transform: translateY(-1px); }
+.navbtn { transition: background-color .15s, color .15s, transform .15s, box-shadow .15s; }
+.navbtn:hover { transform: translateX(3px); }
+.seat { transition: opacity .35s ease; }
+.seat rect { transition: fill .25s ease, stroke .2s ease, stroke-width .2s ease; }
+.seat.sel rect { animation: selPulse 1.6s ease-in-out infinite; }
+.card { transition: border-color .2s, box-shadow .2s; }
+.dash .card:hover { border-color: #8b5cf666; box-shadow: 0 8px 30px #8b5cf622; }
+.invwrap tbody tr { transition: background-color .15s; }
+
+/* scroll reveal */
+.reveal { opacity: 0; transform: translateY(26px); transition: opacity .8s ease, transform .8s cubic-bezier(.2, .8, .2, 1); }
+.reveal.in { opacity: 1; transform: none; }
+.split .w { display: inline-block; opacity: 0; transform: translateY(.55em); filter: blur(7px); transition: opacity .7s ease, transform .7s cubic-bezier(.2, .8, .2, 1), filter .7s ease; }
+.split.in .w { opacity: 1; transform: none; filter: none; }
+.tiles > .reveal > .tile, .bigstats > .reveal > .stat { height: 100%; }
+.reveal.in .bar i { width: var(--w, 0); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: .001ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important; }
+}
+@media print {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal, .split .w { opacity: 1 !important; transform: none !important; filter: none !important; }
+  .bar i { width: var(--w, 0) !important; }
+}

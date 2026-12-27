@@ -1,3 +1,5 @@
+import Reveal, { SplitText } from './Reveal.jsx';
+
 const STEPS = [
   ['Map the floor', 'Every desk is a box on your real floor plan, so nothing is guesswork.'],
   ['Register assets', 'MAC, IP, hostname, asset tag, warranty and specs for each workstation.'],
@@ -17,18 +19,21 @@ export default function Landing({ onLogin }) {
       </header>
 
       <section className="lp-hero">
-        <span className="eyebrow">IT assets · floor plans · inventory</span>
-        <h1>Most inventories live in spreadsheets.<br /><span className="dim">Ours lives on your floor plan.</span></h1>
-        <p>Know every desk, every device and every change, for the whole office, in one place.</p>
-        <div className="cta">
+        <Reveal as="span" className="eyebrow">IT assets · floor plans · inventory</Reveal>
+        <h1>
+          <SplitText text="Most inventories live in spreadsheets." /><br />
+          <SplitText className="dim" delay={400} text="Ours lives on your floor plan." />
+        </h1>
+        <Reveal as="p" delay={600}>Know every desk, every device and every change, for the whole office, in one place.</Reveal>
+        <Reveal className="cta" delay={750}>
           <button className="btn-primary" onClick={onLogin}>Login on the IT</button>
           <a className="btn-ghost" href="#products">See what&apos;s inside</a>
-        </div>
+        </Reveal>
       </section>
 
-      <section id="loop" className="lp-sec">
+      <Reveal as="section" id="loop" className="lp-sec">
         <span className="eyebrow">The IT loop</span>
-        <h2>Why the loop matters</h2>
+        <h2><SplitText text="Why the loop matters" /></h2>
         <p className="lead">A self-updating record of your equipment that stays accurate because it is used every day.</p>
         <div className="lp-loop">
           <svg viewBox="0 0 300 300" className="loop" aria-hidden="true">
@@ -43,42 +48,45 @@ export default function Landing({ onLogin }) {
             <text x="150" y="164" textAnchor="middle" fill="#a79fd8" fontSize="14">IT upkeep</text>
           </svg>
           <ol className="steps">
-            {STEPS.map(([t, d], i) => <li key={t} className="glass"><b>{i + 1}</b><h3>{t}</h3><p>{d}</p></li>)}
+            {STEPS.map(([t, d], i) => <Reveal as="li" key={t} className="glass" delay={i * 110}><b>{i + 1}</b><h3>{t}</h3><p>{d}</p></Reveal>)}
           </ol>
         </div>
-      </section>
+      </Reveal>
 
       <section className="lp-sec">
         <div className="compare">
-          <div className="glass"><h3>Spreadsheets today</h3><ol><li>Type it into Excel</li><li>Lose track of what changed</li><li>Hope it is still up to date</li></ol></div>
-          <div className="glass hot"><h3>Workstation inventory</h3><ol><li>Map every desk</li><li>Register each asset</li><li>Log every change</li><li>Report in one click</li></ol></div>
+          <Reveal className="glass"><h3>Spreadsheets today</h3><ol><li>Type it into Excel</li><li>Lose track of what changed</li><li>Hope it is still up to date</li></ol></Reveal>
+          <Reveal className="glass hot" delay={140}><h3>Workstation inventory</h3><ol><li>Map every desk</li><li>Register each asset</li><li>Log every change</li><li>Report in one click</li></ol></Reveal>
         </div>
-        <h2 className="center">The goal was never a list. It was a floor you can trust.</h2>
+        <h2 className="center"><SplitText text="The goal was never a list. It was a floor you can trust." /></h2>
       </section>
 
-      <section id="products" className="lp-sec">
+      <Reveal as="section" id="products" className="lp-sec">
         <span className="eyebrow">What&apos;s inside</span>
-        <h2>Everything IT needs to know about the floor</h2>
+        <h2><SplitText text="Everything IT needs to know about the floor" /></h2>
         <div className="tiles">
-          <article className="glass tile"><h3>Floor plans</h3><p>An interactive map of the office. Zoom to a project, color boxes by team leader or client, filter by status, and mark dead ports.</p></article>
-          <article className="glass tile"><h3>Asset inventory</h3><p>One record per workstation: MAC, IP, hostname, asset tag, serial number, OS, warranty, monitor and peripherals.</p></article>
-          <article className="glass tile"><h3>Dashboard &amp; reports</h3><p>Counts by project, team leader and client, open follow-ups, warranties ending soon, plus Excel and print-ready PDF.</p></article>
+          <Reveal as="article" className="glass tile"><h3>Floor plans</h3><p>An interactive map of the office. Zoom to a project, color boxes by team leader or client, filter by status, and mark dead ports.</p></Reveal>
+          <Reveal as="article" className="glass tile" delay={110}><h3>Asset inventory</h3><p>One record per workstation: MAC, IP, hostname, asset tag, serial number, OS, warranty, monitor and peripherals.</p></Reveal>
+          <Reveal as="article" className="glass tile" delay={220}><h3>Dashboard &amp; reports</h3><p>Counts by project, team leader and client, open follow-ups, warranties ending soon, plus Excel and print-ready PDF.</p></Reveal>
         </div>
-      </section>
+      </Reveal>
 
-      <section className="lp-sec">
+      <Reveal as="section" className="lp-sec">
         <span className="eyebrow">Capabilities</span>
-        <h2>Built for the IT team.</h2>
+        <h2><SplitText text="Built for the IT team." /></h2>
         <div className="tiles">
-          <article className="glass tile"><b className="big">3 roles</b><h3>Access you control</h3><p>Admins, editors and view-only accounts, each with their own login.</p></article>
-          <article className="glass tile"><b className="big">Every change</b><h3>Full history</h3><p>See who changed an IP, a status or a remark, and when.</p></article>
-          <article className="glass tile"><b className="big">1 click</b><h3>Excel &amp; PDF</h3><p>Export the inventory or print the floor plan for a meeting.</p></article>
+          <Reveal as="article" className="glass tile"><b className="big">3 roles</b><h3>Access you control</h3><p>Admins, editors and view-only accounts, each with their own login.</p></Reveal>
+          <Reveal as="article" className="glass tile" delay={110}><b className="big">Every change</b><h3>Full history</h3><p>See who changed an IP, a status or a remark, and when.</p></Reveal>
+          <Reveal as="article" className="glass tile" delay={220}><b className="big">1 click</b><h3>Excel &amp; PDF</h3><p>Export the inventory or print the floor plan for a meeting.</p></Reveal>
         </div>
-      </section>
+      </Reveal>
 
       <section className="lp-sec lp-cta">
-        <h2>Something broken at a desk?<br /><span className="dim">Log it where the desk is.</span></h2>
-        <button className="btn-primary" onClick={onLogin}>Login on the IT</button>
+        <h2>
+          <SplitText text="Something broken at a desk?" /><br />
+          <SplitText className="dim" delay={300} text="Log it where the desk is." />
+        </h2>
+        <Reveal delay={500}><button className="btn-primary" onClick={onLogin}>Login on the IT</button></Reveal>
       </section>
 
       <footer className="lp-foot">

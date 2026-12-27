@@ -19,7 +19,7 @@ function header(ws) {
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: ws.columns.length } };
 }
 
-r.get('/xlsx', wrap(async (_req, res) => {
+r.get('/xlsx', wrap(async (req, res) => {
   const { data, error } = await supabase.from('stations').select(COLS);
   if (error) throw new Error(error.message);
   const rows = data.map(shape).sort((a, b) => a.boxId.localeCompare(b.boxId, undefined, { numeric: true }));
@@ -44,7 +44,7 @@ r.get('/xlsx', wrap(async (_req, res) => {
   header(ws);
 
   const wr = wb.addWorksheet('Remarks');
-  wr.columns = [['Box', 'boxId', 8], ['Workstation no.', 'ws', 16], ['Date', 'date', 12], ['Category', 'category', 14], ['Status', 'status', 10], ['By', 'author', 14], ['Remark', 'text', 70]]
+  wr.columns = [['Box', 'boxId', 8], ['Workstation no.', 'ws', 16], ['Date', 'date', 12], ['Category', 'category', 14], ['Status', 'status', 10], ...(req.user.role === 'admin' ? [['By', 'author', 14]] : []), ['Remark', 'text', 70]]
     .map(([h, key, width]) => ({ header: h, key, width }));
   rows.forEach((s) => s.remarks.forEach((m) => wr.addRow({
     boxId: s.boxId, ws: s.workstationNo, date: m.date, category: CATEGORY[m.category] || m.category,
@@ -68,13 +68,13 @@ r.get('/xlsx', wrap(async (_req, res) => {
   block('Team leader', (s) => s.teamLeader);
   block('Client', (s) => s.client);
 
-  const { data: units } = await supabase.from('units').select('serial_no, brand, specs, box_id').order('serial_no');
+  const { data: units } = await supabase.from('units').select('serial_no, mac, brand, specs, box_id').order('serial_no');
   const wu = wb.addWorksheet('System units');
-  wu.columns = [['Serial no.', 'serial', 22], ['Brand', 'brand', 18], ['Specs', 'specs', 40], ['Deployed to', 'where', 28]].map(([h, key, width]) => ({ header: h, key, width }));
+  wu.columns = [['Serial no.', 'serial', 22], ['MAC', 'mac', 19], ['Brand', 'brand', 18], ['Specs', 'specs', 40], ['Deployed to', 'where', 28]].map(([h, key, width]) => ({ header: h, key, width }));
   (units || []).forEach((u) => {
-    // deployed = the same serial number is entered on a workstation in the floor plan
-    const s = rows.find((x) => (x.serialNo || '').trim().toUpperCase() === u.serial_no);
-    wu.addRow({ serial: u.serial_no, brand: u.brand || '', specs: u.specs || '', where: s ? `${s.workstationNo} (box ${s.boxId})` : 'In stock' });
+    // deployed = the unit's MAC is entered on a workstation in the floor plan (a unit without a MAC: the same serial number)
+    const s = u.mac ? rows.find((x) => x.mac === u.mac) : rows.find((x) => u.serial_no && (x.serialNo || '').trim().toUpperCase() === u.serial_no);
+    wu.addRow({ serial: u.serial_no || '', mac: u.mac || '', brand: u.brand || '', specs: u.specs || '', where: s ? `${s.workstationNo} (box ${s.boxId})` : 'In stock' });
   });
   header(wu);
 

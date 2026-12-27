@@ -24,3 +24,33 @@ export async function writeGuard(req, res, next) {
 }
 
 export const requireAdmin = (req, res, next) => (req.user.role === 'admin' ? next() : res.status(403).json({ error: 'Admins only.' }));
+
+// Names of who edited things (history "username", remark "author") are for admins only.
+const hide = (v) => {
+  if (Array.isArray(v)) return v.map(hide);
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (k === 'author' || (k === 'username' && 'action' in v)) continue;
+      o[k] = hide(val);
+    }
+    return o;
+  }
+  return v;
+};
+
+export async function hideNames(req, res, next) {
+  try {
+    let admin = req.user.role === 'admin';
+    if (admin) { // the token can be old, so confirm the role with the database
+      const { data } = await supabase.from('app_users').select('role').eq('id', req.user.id).maybeSingle();
+      req.user.role = data?.role ?? 'viewer';
+      admin = req.user.role === 'admin';
+    }
+    if (!admin) {
+      const json = res.json.bind(res);
+      res.json = (body) => json(hide(body));
+    }
+    next();
+  } catch (e) { next(e); }
+}

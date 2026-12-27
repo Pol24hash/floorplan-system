@@ -15,7 +15,7 @@ export default function HistoryList({ box, limit = 30 }) {
         <li key={h.id}>
           <b>{h.action}</b>{!box && h.box_id && <> · box {h.box_id}</>}
           {h.details && <div>{h.details}</div>}
-          <small>{h.username || 'system'} · {new Date(h.at).toLocaleString()}</small>
+          <small>{h.username !== undefined ? `${h.username || 'system'} · ` : ''}{new Date(h.at).toLocaleString()}</small>
         </li>
       ))}
     </ul>

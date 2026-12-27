@@ -7,7 +7,7 @@ export default function Inventory({ stations, onOpen, unitByBox = {} }) {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState({ key: 'boxId', dir: 1 });
 
-  const unitText = (s) => { const u = unitByBox[s.boxId]; return u ? `${u.brand ? `${u.brand} · ` : ''}${u.serialNo}` : ''; };
+  const unitText = (s) => { const u = unitByBox[s.boxId]; return u ? ([u.brand, u.serialNo].filter(Boolean).join(' · ') || u.mac) : ''; };
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const val = (s, k) => (k === 'status' ? STATUS_LABEL[s.status || 'active'] : k === 'unit' ? unitText(s) : s[k]) || '';
@@ -35,8 +35,8 @@ export default function Inventory({ stations, onOpen, unitByBox = {} }) {
             ))}</tr>
           </thead>
           <tbody>
-            {rows.map((s) => (
-              <tr key={s.boxId} onClick={() => onOpen(s.boxId)} title="Show on the floor plan">
+            {rows.map((s, i) => (
+              <tr key={s.boxId} className="rowin" style={{ '--i': Math.min(i, 24) }} onClick={() => onOpen(s.boxId)} title="Show on the floor plan">
                 {COLS.map(([k]) => (
                   <td key={k}>{k === 'status' ? <span className={`pill ${s.status}`}>{STATUS_LABEL[s.status || 'active']}</span> : k === 'unit' ? unitText(s) : s[k]}</td>
                 ))}

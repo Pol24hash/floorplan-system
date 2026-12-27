@@ -12,7 +12,7 @@ export default function StationPanel({ boxId, station, isDup, canEdit, unit, onE
     <aside className="panel">
       <header><h2>Box {boxId}</h2><button className="link" onClick={onClose}>Close</button></header>
       <p className="muted">No station here yet.</p>
-      {unit && <p className="muted">System unit: {unit.brand ? `${unit.brand} · ` : ''}{unit.serialNo}</p>}
+      {unit && <p className="muted">System unit: {[unit.brand, unit.serialNo].filter(Boolean).join(' · ') || unit.mac}</p>}
       {canEdit && (
         <div className="row">
           <button className="primary" onClick={() => onEdit(boxId)}>Add station</button>
@@ -31,7 +31,7 @@ export default function StationPanel({ boxId, station, isDup, canEdit, unit, onE
   // [label, value, always show?]
   const rows = [
     ['Workstation no.', station.workstationNo, 1], ['Project', station.project, 1], ['Team leader', station.teamLeader, 1], ['Client', station.client, 1],
-    ['MAC', station.mac, 1], ['IP', station.ip, 1], ['System unit', unit && `${unit.brand ? `${unit.brand} · ` : ''}${unit.serialNo}`], ['Hostname', station.hostname], ['Asset tag', station.assetTag], ['Serial no.', station.serialNo], ['OS', station.os],
+    ['MAC', station.mac, 1], ['IP', station.ip, 1], ['System unit', unit && ([unit.brand, unit.serialNo].filter(Boolean).join(' · ') || unit.mac)], ['Hostname', station.hostname], ['Asset tag', station.assetTag], ['Serial no.', station.serialNo], ['OS', station.os],
     ['Warranty until', station.warrantyDate && `${station.warrantyDate}${w === 'expired' ? ' (expired)' : w === 'soon' ? ' (ending soon)' : ''}`],
     ['Monitor', station.monitor], ['Peripherals', station.peripherals], ['Specs', station.specs, 1],
     ...(station.status === 'dead' ? [['Switch', station.switchName, 1], ['Patch panel port', station.patchPort, 1], ['VLAN', station.vlan, 1]] : []),

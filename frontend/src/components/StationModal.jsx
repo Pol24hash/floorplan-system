@@ -48,6 +48,7 @@ export default function StationModal({ boxId, station, projects = [], onAddProje
           {text('monitor', 'Monitor')}
           {text('peripherals', 'Peripherals (keyboard, mouse, headset…)')}
           <label className="span2">Specs<textarea rows="3" value={f.specs} onChange={set('specs')} placeholder="CPU, RAM, storage…" /></label>
+          <p className="muted span2">The MAC address and serial number also appear in the System units list automatically.</p>
           {f.status === 'dead' && (
             <>
               <h3 className="span2 sub">Dead port details</h3>

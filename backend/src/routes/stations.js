@@ -4,6 +4,7 @@ import { wrap } from '../middleware/wrap.js';
 import { validateStation, validateRemark } from '../middleware/validate.js';
 import { COLS, MAP, shape } from '../services/stationShape.js';
 import { audit, auditMany, describe } from '../services/audit.js';
+import { syncUnit } from '../services/unitSync.js';
 
 const r = Router();
 const fail = (error) => { if (error) throw new Error(error.message); };
@@ -73,6 +74,7 @@ r.put('/:boxId', validateStation, wrap(async (req, res) => {
   const diff = before ? describe(before, after) : '';
   if (!before) await audit(req, boxId, 'station created', `Workstation ${after.workstationNo}`);
   else if (diff) await audit(req, boxId, 'edited', diff);
+  await syncUnit(before, after); // MAC + serial number appear in the system units list
   res.json(after);
 }));
 

@@ -82,3 +82,24 @@ export function deployMap(stations) {
   });
   return m;
 }
+
+// ---- system units: deployment follows the MAC address entered on the floor plan ----
+export const normMac = (m) => String(m ?? '').trim().toUpperCase().replace(/-/g, ':');
+const MAC_IN_TEXT = /([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}/;
+
+// "SN-0001, AA:BB:CC:DD:EE:01" -> { serial, mac }  (the MAC is optional)
+export function parseUnitLine(line) {
+  const m = String(line ?? '').match(MAC_IN_TEXT);
+  const serial = String(line ?? '').replace(MAC_IN_TEXT, '').replace(/[,;\t]+/g, ' ').trim();
+  return { serial: norm(serial), mac: m ? normMac(m[0]) : '' };
+}
+
+export function deployIndex(stations) {
+  const byMac = new Map(), bySerial = new Map();
+  const add = (map, key, s) => { if (key) { if (!map.has(key)) map.set(key, []); map.get(key).push(s); } };
+  Object.values(stations).forEach((s) => { add(byMac, normMac(s.mac), s); add(bySerial, norm(s.serialNo), s); });
+  return { byMac, bySerial };
+}
+
+// Workstations a unit is deployed to. By MAC; a unit that has no MAC yet falls back to its serial number.
+export const stationsOf = (u, idx) => (u.mac ? idx.byMac.get(normMac(u.mac)) : idx.bySerial.get(norm(u.serialNo))) || [];

@@ -21,7 +21,7 @@ import { unitsApi } from './api/units.js';
 import { optionsApi } from './api/options.js';
 import { getToken, getUser, clearSession } from './api/auth.js';
 import { SEATS, CW, CH } from './data/layout.js';
-import { findDuplicates, colorize, matchesFilters, STATUS_LABEL, downloadCSV, downloadXlsx, norm } from './utils/stations.js';
+import { findDuplicates, colorize, matchesFilters, STATUS_LABEL, downloadCSV, downloadXlsx, deployIndex, stationsOf } from './utils/stations.js';
 
 const NO_FILTERS = { project: '', teamLeader: '', client: '', status: '' };
 const TITLES = { dash: 'Dashboard', plan: 'Floor plan', inv: 'Workstation inventory', units: 'System units' };
@@ -89,7 +89,10 @@ export default function App() {
   }, [stations, query]);
 
   const put = (s) => setStations((p) => ({ ...p, [s.boxId]: s }));
-  const save = async (id, data) => put(await api.save(id, data));
+  const save = async (id, data) => {
+    put(await api.save(id, data));
+    unitsApi.list().then(setUnits).catch(() => {}); // the server adds the workstation's MAC / serial to the units list
+  };
   const remove = async (id) => { await api.remove(id); setStations(({ [id]: _, ...rest }) => rest); };
   const addProject = async (name) => { const list = await projectsApi.add(name); setProjects(list); return list; };
   const clear = () => { clearTimeout(timers.current.open); clearTimeout(timers.current.close); };
@@ -194,10 +197,10 @@ export default function App() {
   const exportXlsx = async () => { try { await downloadXlsx(); } catch (e) { setError(e.message); } };
   const printPlan = () => { close(); setFocus(null); setView('plan'); setTimeout(() => window.print(), 400); };
 
-  // a system unit sits at the workstation whose Serial no. matches it
-  const unitBySerial = new Map(units.map((u) => [norm(u.serialNo), u]));
+  // a system unit sits at the workstation that has its MAC address (no MAC on the unit yet: same serial number)
+  const deployIdx = deployIndex(stations);
   const unitByBox = {};
-  Object.values(stations).forEach((s) => { const u = unitBySerial.get(norm(s.serialNo)); if (u) unitByBox[s.boxId] = u; });
+  units.forEach((u) => stationsOf(u, deployIdx).forEach((s) => { unitByBox[s.boxId] = u; }));
   const showOnPlan = (id) => { setView('plan'); setQuery(stations[id]?.workstationNo || id); pin(id); };
 
   if (locked) {
@@ -254,7 +257,7 @@ export default function App() {
       )}
       <div className="printtitle">Workstation floor plan · {new Date().toLocaleDateString()}</div>
       {view === 'dash' ? <Dashboard stations={stations} units={units} user={user} onDrill={drill} onGo={(v) => { close(); setView(v); }} />
-        : view === 'units' ? <Units units={units} setUnits={setUnits} stations={stations} options={options} onAddOption={addOption} canEdit={canEdit} onShowBox={showOnPlan} />
+        : view === 'units' ? <Units units={units} setUnits={setUnits} stations={stations} options={options} onAddOption={addOption} canEdit={canEdit} onShowBox={showOnPlan} onStationsChanged={() => api.list().then(setStations).catch(() => {})} />
         : view === 'inv' ? <Inventory stations={stations} unitByBox={unitByBox} onOpen={showOnPlan} /> : (
         <main>
           {(colorBy !== 'status' || viewOpen) && legend.length > 0 && (

@@ -10,13 +10,13 @@ import users from './routes/users.js';
 import history from './routes/history.js';
 import exportRoute from './routes/export.js';
 import units from './routes/units.js';
-import { requireAuth, writeGuard } from './middleware/auth.js';
+import { requireAuth, writeGuard, hideNames } from './middleware/auth.js';
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 app.use('/api/auth', auth);                 // login / first-time setup (public)
-app.use('/api', requireAuth, writeGuard);   // everything below needs a login
+app.use('/api', requireAuth, writeGuard, hideNames);   // everything below needs a login
 app.get('/api/check', (_req, res) => res.json({ ok: true }));
 app.use('/api/stations', stations);
 app.use('/api/projects', projects);
