@@ -3,7 +3,7 @@ import RemarkLogs from './RemarkLogs.jsx';
 import HistoryList from './HistoryList.jsx';
 import { STATUS_LABEL, warrantyState } from '../utils/stations.js';
 
-export default function StationPanel({ boxId, station, isDup, canEdit, onEdit, onChange, onClose, onRemoveBox, onSave }) {
+export default function StationPanel({ boxId, station, isDup, canEdit, unit, onEdit, onChange, onClose, onRemoveBox, onSave }) {
   const [tab, setTab] = useState(null); // 'logs' | 'history'
   useEffect(() => setTab(null), [boxId]);
   const removeBtn = canEdit && <button className="danger" style={{ marginTop: 14 }} onClick={() => onRemoveBox(boxId)}>Delete this box</button>;
@@ -12,6 +12,7 @@ export default function StationPanel({ boxId, station, isDup, canEdit, onEdit, o
     <aside className="panel">
       <header><h2>Box {boxId}</h2><button className="link" onClick={onClose}>Close</button></header>
       <p className="muted">No station here yet.</p>
+      {unit && <p className="muted">System unit: {unit.brand ? `${unit.brand} · ` : ''}{unit.serialNo}</p>}
       {canEdit && (
         <div className="row">
           <button className="primary" onClick={() => onEdit(boxId)}>Add station</button>
@@ -30,7 +31,7 @@ export default function StationPanel({ boxId, station, isDup, canEdit, onEdit, o
   // [label, value, always show?]
   const rows = [
     ['Workstation no.', station.workstationNo, 1], ['Project', station.project, 1], ['Team leader', station.teamLeader, 1], ['Client', station.client, 1],
-    ['MAC', station.mac, 1], ['IP', station.ip, 1], ['Hostname', station.hostname], ['Asset tag', station.assetTag], ['Serial no.', station.serialNo], ['OS', station.os],
+    ['MAC', station.mac, 1], ['IP', station.ip, 1], ['System unit', unit && `${unit.brand ? `${unit.brand} · ` : ''}${unit.serialNo}`], ['Hostname', station.hostname], ['Asset tag', station.assetTag], ['Serial no.', station.serialNo], ['OS', station.os],
     ['Warranty until', station.warrantyDate && `${station.warrantyDate}${w === 'expired' ? ' (expired)' : w === 'soon' ? ' (ending soon)' : ''}`],
     ['Monitor', station.monitor], ['Peripherals', station.peripherals], ['Specs', station.specs, 1],
     ...(station.status === 'dead' ? [['Switch', station.switchName, 1], ['Patch panel port', station.patchPort, 1], ['VLAN', station.vlan, 1]] : []),

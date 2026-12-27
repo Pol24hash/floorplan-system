@@ -5,6 +5,9 @@ import StationModal from './components/StationModal.jsx';
 import Login from './components/Login.jsx';
 import AccountModal from './components/AccountModal.jsx';
 import Dashboard from './components/Dashboard.jsx';
+import Landing from './components/Landing.jsx';
+import Inventory from './components/Inventory.jsx';
+import Units from './components/Units.jsx';
 import ViewBar, { COLOR_FIELDS } from './components/ViewBar.jsx';
 import BoxModal from './components/BoxModal.jsx';
 import BulkPanel from './components/BulkPanel.jsx';
@@ -14,18 +17,22 @@ import { api } from './api/stations.js';
 import { projectsApi } from './api/projects.js';
 import { boxesApi } from './api/boxes.js';
 import { zonesApi } from './api/zones.js';
+import { unitsApi } from './api/units.js';
 import { optionsApi } from './api/options.js';
 import { getToken, getUser, clearSession } from './api/auth.js';
 import { SEATS, CW, CH } from './data/layout.js';
-import { findDuplicates, colorize, matchesFilters, STATUS_LABEL, downloadCSV, downloadXlsx } from './utils/stations.js';
+import { findDuplicates, colorize, matchesFilters, STATUS_LABEL, downloadCSV, downloadXlsx, norm } from './utils/stations.js';
 
 const NO_FILTERS = { project: '', teamLeader: '', client: '', status: '' };
+const TITLES = { dash: 'Dashboard', plan: 'Floor plan', inv: 'Workstation inventory', units: 'System units' };
+const NAV = [['dash', 'Dashboard', '▦'], ['plan', 'Floor plan', '◫'], ['inv', 'Workstation inventory', '☰'], ['units', 'System units', '▣']];
 
 export default function App() {
   const [user, setUser] = useState(getUser());
   const [locked, setLocked] = useState(!getToken());
+  const [showLogin, setShowLogin] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
-  const [view, setView] = useState('plan');          // 'plan' | 'dash'
+  const [view, setView] = useState('dash');          // 'dash' | 'plan' | 'inv'
   const [colorBy, setColorBy] = useState('status');
   const [filters, setFilters] = useState(NO_FILTERS);
   const [viewOpen, setViewOpen] = useState(false);
@@ -39,7 +46,8 @@ export default function App() {
   const [projects, setProjects] = useState([]);
   const [boxes, setBoxes] = useState([]);        // boxes added on top of the Excel layout
   const [hidden, setHidden] = useState([]);      // original boxes that were deleted
-  const [options, setOptions] = useState({ team_leader: [], client: [] });
+  const [options, setOptions] = useState({ team_leader: [], client: [], brand: [], spec: [] });
+  const [units, setUnits] = useState([]);      // system units (PCs) and where they are deployed
   const [addMode, setAddMode] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [zones, setZones] = useState([]);              // invisible project areas
@@ -60,8 +68,8 @@ export default function App() {
   const load = async () => {
     try {
       setStations(await api.list()); setProjects(await projectsApi.list());
-      setBoxes(await boxesApi.list().catch(() => [])); setHidden(await boxesApi.hidden().catch(() => [])); setZones(await zonesApi.list().catch(() => []));
-      setOptions({ team_leader: await optionsApi.list('team_leader').catch(() => []), client: await optionsApi.list('client').catch(() => []) });
+      setBoxes(await boxesApi.list().catch(() => [])); setHidden(await boxesApi.hidden().catch(() => [])); setZones(await zonesApi.list().catch(() => [])); setUnits(await unitsApi.list().catch(() => []));
+      setOptions({ team_leader: await optionsApi.list('team_leader').catch(() => []), client: await optionsApi.list('client').catch(() => []), brand: await optionsApi.list('brand').catch(() => []), spec: await optionsApi.list('spec').catch(() => []) });
       setLocked(false); setError(''); return '';
     } catch (e) {
       if (e.status === 401) { clearSession(); setUser(null); setLocked(true); return 'Please log in.'; }
@@ -109,6 +117,7 @@ export default function App() {
       if (boxes.some((b) => b.id === id)) setBoxes((b) => b.filter((x) => x.id !== id));
       else setHidden((h) => [...h, id]);
       setStations(({ [id]: _, ...rest }) => rest);
+      setUnits((l) => l.map((u) => (u.boxId === id ? { ...u, boxId: null } : u)));
       close();
     } catch (e) { setError(e.message); }
   };
@@ -132,6 +141,7 @@ export default function App() {
       setBoxes((b) => b.filter((x) => !picked.includes(x.id)));
       setHidden((h) => [...h, ...picked.filter((id) => !own.has(id))]);
       setStations((s) => Object.fromEntries(Object.entries(s).filter(([id]) => !picked.includes(id))));
+      setUnits((l) => l.map((u) => (picked.includes(u.boxId) ? { ...u, boxId: null } : u)));
       setPicked([]);
     } catch (e) { setError(e.message); }
   };
@@ -184,16 +194,33 @@ export default function App() {
   const exportXlsx = async () => { try { await downloadXlsx(); } catch (e) { setError(e.message); } };
   const printPlan = () => { close(); setFocus(null); setView('plan'); setTimeout(() => window.print(), 400); };
 
-  if (locked) return <Login onDone={(u) => { setUser(u); setLocked(false); load(); }} />;
+  // a system unit sits at the workstation whose Serial no. matches it
+  const unitBySerial = new Map(units.map((u) => [norm(u.serialNo), u]));
+  const unitByBox = {};
+  Object.values(stations).forEach((s) => { const u = unitBySerial.get(norm(s.serialNo)); if (u) unitByBox[s.boxId] = u; });
+  const showOnPlan = (id) => { setView('plan'); setQuery(stations[id]?.workstationNo || id); pin(id); };
+
+  if (locked) {
+    return showLogin
+      ? <Login onBack={() => setShowLogin(false)} onDone={(u) => { setUser(u); setLocked(false); setShowLogin(false); setView('dash'); load(); }} />
+      : <Landing onLogin={() => setShowLogin(true)} />;
+  }
 
   return (
-    <div className="app">
-      <header className="top">
-        <h1>Workstation inventory</h1>
-        <nav className="tabs">
-          <button className={view === 'plan' ? 'primary' : ''} onClick={() => setView('plan')}>Floor plan</button>
-          <button className={view === 'dash' ? 'primary' : ''} onClick={() => { close(); setView('dash'); }}>Dashboard</button>
+    <div className="app shell">
+      <aside className="side">
+        <div className="lp-logo"><i /><span className="t">Workstation inventory</span></div>
+        <nav>
+          {NAV.map(([v, label, icon]) => (
+            <button key={v} className={`navbtn${view === v ? ' on' : ''}`} title={label} onClick={() => { close(); setView(v); }}><em>{icon}</em><span className="t">{label}</span></button>
+          ))}
         </nav>
+        <span className="grow" />
+        <button className="navbtn" title="Account" onClick={() => setAccountOpen(true)}><em>●</em><span className="t">{user?.username} <small>({user?.role})</small></span></button>
+      </aside>
+      <div className="content">
+      <header className="top">
+        <h1>{TITLES[view]}</h1>
         <span className="muted">{count - dead - unused} stations{unused ? ` • ${unused} not used` : ''}{dead ? ` • ${dead} dead ports` : ''}</span>
         <span className="grow" />
         {view === 'plan' && (
@@ -219,7 +246,6 @@ export default function App() {
             <button onClick={menu(printPlan)}>Print floor plan / PDF</button>
           </div>
         </details>
-        <button className="link" onClick={() => setAccountOpen(true)}>{user?.username} ({user?.role})</button>
       </header>
       {error && <p className="banner">{error}</p>}
       {view === 'plan' && viewOpen && (
@@ -227,7 +253,9 @@ export default function App() {
           lists={{ projects, teamLeaders: options.team_leader, clients: options.client }} />
       )}
       <div className="printtitle">Workstation floor plan · {new Date().toLocaleDateString()}</div>
-      {view === 'dash' ? <Dashboard stations={stations} onDrill={drill} /> : (
+      {view === 'dash' ? <Dashboard stations={stations} units={units} user={user} onDrill={drill} onGo={(v) => { close(); setView(v); }} />
+        : view === 'units' ? <Units units={units} setUnits={setUnits} stations={stations} options={options} onAddOption={addOption} canEdit={canEdit} onShowBox={showOnPlan} />
+        : view === 'inv' ? <Inventory stations={stations} unitByBox={unitByBox} onOpen={showOnPlan} /> : (
         <main>
           {(colorBy !== 'status' || viewOpen) && legend.length > 0 && (
             <div className="legend">
@@ -259,13 +287,14 @@ export default function App() {
           )}
           {active && (
             <div className="popup" onMouseEnter={keepOpen} onMouseLeave={leave}>
-              <StationPanel boxId={active} station={stations[active]} isDup={dups.has(active)} canEdit={canEdit}
+              <StationPanel boxId={active} station={stations[active]} isDup={dups.has(active)} canEdit={canEdit} unit={unitByBox[active]}
                 onEdit={(id) => { pin(id); setModal(id); }} onChange={put} onClose={close} onRemoveBox={removeBox}
                 onSave={(id, d) => save(id, d).catch((e) => setError(e.message))} />
             </div>
           )}
         </main>
       )}
+    </div>
       {pendingZone && <ZoneModal projects={projects} onAddProject={addProject} onSave={saveZone} onClose={() => setPendingZone(null)} />}
       {pending && <BoxModal suggest={suggestId()} onSave={saveBox} onClose={() => setPending(null)} />}
       {modal && <StationModal key={modal} boxId={modal} station={stations[modal]} projects={projects} onAddProject={addProject} options={options} onAddOption={addOption} onSave={save} onRemove={remove} onClose={() => setModal(null)} />}

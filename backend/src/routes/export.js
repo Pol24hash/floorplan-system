@@ -68,6 +68,16 @@ r.get('/xlsx', wrap(async (_req, res) => {
   block('Team leader', (s) => s.teamLeader);
   block('Client', (s) => s.client);
 
+  const { data: units } = await supabase.from('units').select('serial_no, brand, specs, box_id').order('serial_no');
+  const wu = wb.addWorksheet('System units');
+  wu.columns = [['Serial no.', 'serial', 22], ['Brand', 'brand', 18], ['Specs', 'specs', 40], ['Deployed to', 'where', 28]].map(([h, key, width]) => ({ header: h, key, width }));
+  (units || []).forEach((u) => {
+    // deployed = the same serial number is entered on a workstation in the floor plan
+    const s = rows.find((x) => (x.serialNo || '').trim().toUpperCase() === u.serial_no);
+    wu.addRow({ serial: u.serial_no, brand: u.brand || '', specs: u.specs || '', where: s ? `${s.workstationNo} (box ${s.boxId})` : 'In stock' });
+  });
+  header(wu);
+
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', 'attachment; filename="workstations.xlsx"');
   await wb.xlsx.write(res);

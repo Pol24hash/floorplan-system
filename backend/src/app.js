@@ -9,6 +9,7 @@ import auth from './routes/auth.js';
 import users from './routes/users.js';
 import history from './routes/history.js';
 import exportRoute from './routes/export.js';
+import units from './routes/units.js';
 import { requireAuth, writeGuard } from './middleware/auth.js';
 
 const app = express();
@@ -25,6 +26,7 @@ app.use('/api/zones', zones);
 app.use('/api/users', users);
 app.use('/api/history', history);
 app.use('/api/export', exportRoute);
+app.use('/api/units', units);
 app.use((err, _req, res, _next) => res.status(err.status || 500).json({ error: err.message }));
 
 export default app;

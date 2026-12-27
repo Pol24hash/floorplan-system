@@ -3,7 +3,7 @@ import { supabase } from '../services/supabase.js';
 import { wrap } from '../middleware/wrap.js';
 
 const r = Router();
-const KINDS = ['team_leader', 'client'];
+const KINDS = ['team_leader', 'client', 'brand', 'spec'];
 const kindOf = (req) => {
   if (!KINDS.includes(req.params.kind)) throw Object.assign(new Error('Unknown option type.'), { status: 404 });
   return req.params.kind;

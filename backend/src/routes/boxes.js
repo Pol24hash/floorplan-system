@@ -49,6 +49,7 @@ r.post('/bulk-delete', wrap(async (req, res) => {
     ({ error } = await supabase.from('hidden_boxes').upsert(original.map((id) => ({ id }))));
     if (error) throw new Error(error.message);
   }
+  await supabase.from('units').update({ box_id: null }).in('box_id', ids);
   await auditMany(req, ids, 'box deleted', 'bulk delete');
   res.status(204).end();
 }));
@@ -63,6 +64,7 @@ r.delete('/:id', wrap(async (req, res) => {
     ? await supabase.from('boxes').delete().eq('id', req.params.id)
     : await supabase.from('hidden_boxes').upsert({ id: req.params.id }));
   if (error) throw new Error(error.message);
+  await supabase.from('units').update({ box_id: null }).eq('box_id', req.params.id); // its system unit goes back to stock
   await audit(req, req.params.id, 'box deleted');
   res.status(204).end();
 }));

@@ -67,3 +67,18 @@ export async function downloadXlsx() {
   if (!res.ok) throw new Error('Could not create the Excel file.');
   save(await res.blob(), 'workstations.xlsx');
 }
+
+// ---- system units: deployment is read from the floor plan ----
+export const norm = (s) => String(s ?? '').trim().toUpperCase();
+
+// serial number (as typed on the workstations) -> the stations that carry it
+export function deployMap(stations) {
+  const m = new Map();
+  Object.values(stations).forEach((s) => {
+    const k = norm(s.serialNo);
+    if (!k) return;
+    if (!m.has(k)) m.set(k, []);
+    m.get(k).push(s);
+  });
+  return m;
+}
