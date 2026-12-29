@@ -37,13 +37,15 @@ export default function Landing({ onLogin }) {
         <p className="lead">A self-updating record of your equipment that stays accurate because it is used every day.</p>
         <div className="lp-loop">
           <svg viewBox="0 0 300 300" className="loop" aria-hidden="true">
-            <circle cx="150" cy="150" r="102" fill="none" stroke="#8b5cf6" strokeOpacity=".55" strokeWidth="2" strokeDasharray="3 7" />
-            {NODES.map(([x, y], i) => (
-              <g key={i}>
-                <circle cx={x} cy={y} r="22" fill="#171233" stroke="#8b5cf6" strokeWidth="1.5" />
-                <text x={x} y={y + 5} textAnchor="middle" fill="#fff" fontSize="15" fontWeight="700">{i + 1}</text>
-              </g>
-            ))}
+            <g className="orbit">
+              <circle cx="150" cy="150" r="102" fill="none" stroke="#8b5cf6" strokeOpacity=".55" strokeWidth="2" strokeDasharray="3 7" />
+              {NODES.map(([x, y], i) => (
+                <g key={i} className="node">
+                  <circle cx={x} cy={y} r="22" fill="#171233" stroke="#8b5cf6" strokeWidth="1.5" />
+                  <text x={x} y={y + 5} textAnchor="middle" fill="#fff" fontSize="15" fontWeight="700">{i + 1}</text>
+                </g>
+              ))}
+            </g>
             <text x="150" y="146" textAnchor="middle" fill="#fff" fontSize="14" fontWeight="700">Smarter</text>
             <text x="150" y="164" textAnchor="middle" fill="#a79fd8" fontSize="14">IT upkeep</text>
           </svg>

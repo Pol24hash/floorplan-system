@@ -314,7 +314,10 @@ main { position:relative; }
 .legend { animation: fadeUp .3s ease backwards; }
 .focusbar { animation: fadeIn .4s ease backwards; }
 .ring { animation: ringFloat 16s ease-in-out infinite; }
-.loop circle:first-child { transform-origin: 150px 150px; animation: spin 60s linear infinite; }
+/* the ring and the four numbered circles turn together; each number turns back so it stays upright */
+@keyframes spinBack { to { transform: rotate(-360deg); } }
+.loop .orbit { transform-origin: 150px 150px; animation: spin 40s linear infinite; }
+.loop .node { transform-box: fill-box; transform-origin: center; animation: spinBack 40s linear infinite; }
 .rowin { animation: rowIn .4s ease backwards; animation-delay: calc(var(--i, 0) * 22ms); }
 
 button, .menu summary { transition: border-color .15s, background-color .15s, color .15s, transform .12s, box-shadow .15s, filter .15s; }
