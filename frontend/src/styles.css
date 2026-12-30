@@ -349,3 +349,77 @@ button:active:not(:disabled) { transform: scale(.97); }
   .reveal, .split .w { opacity: 1 !important; transform: none !important; filter: none !important; }
   .bar i { width: var(--w, 0) !important; }
 }
+
+/* ---- v6: phones, tablets and touch ---- */
+html, body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+.app { height: 100vh; height: 100dvh; padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.landing { height: 100vh; height: 100dvh; }
+.loginwrap { min-height: 100vh; min-height: 100dvh; }
+.top { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+.lp-top { padding-top: calc(14px + env(safe-area-inset-top, 0px)); }
+.plan { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.zoomctl { position: absolute; right: 12px; bottom: 12px; z-index: 4; display: flex; flex-direction: column; gap: 6px; }
+.zoomctl button { width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1; border-radius: 10px; background: #fffffff2; box-shadow: 0 2px 8px #0003; }
+.touchtool { position: absolute; left: 12px; bottom: 44px; z-index: 4; display: none; background: #fffffff2; box-shadow: 0 2px 8px #0003; border-radius: 999px; padding: 8px 14px; }
+.users li { flex-wrap: wrap; }
+.modal .row, .panel .row { flex-wrap: wrap; }
+@keyframes sheetUp { from { opacity: 0; transform: translateY(26px); } }
+
+@media (pointer: coarse) {
+  .touchtool { display: block; }
+  input, select, textarea { font-size: 16px; }
+  button, .navbtn, .menu summary { min-height: 40px; }
+  .rowbar, .invwrap td { padding-top: 9px; padding-bottom: 9px; }
+}
+@media (hover: none) {
+  .navbtn:hover, .btn-primary:hover, .btn-ghost:hover, .tile.click:hover { transform: none; box-shadow: none; }
+}
+
+/* tablets (and small laptops): icon-only side panel, controls wrap */
+@media (max-width: 1024px) {
+  .top .search { width: 190px; }
+  .dgrid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+}
+
+/* phones: bottom tab bar, scrolling top bar, bottom-sheet popups, one-column forms */
+@media (max-width: 640px) {
+  .app.shell { flex-direction: column; }
+  .content { order: 1; }
+  .side { order: 2; width: 100%; flex-direction: row; align-items: stretch; border-right: 0; border-top: 1px solid #ffffff1f; padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); overflow: visible; gap: 0; }
+  .side .lp-logo, .side .grow { display: none; }
+  .side nav { flex: 1; flex-direction: row; justify-content: space-around; }
+  .navbtn { flex: 1; flex-direction: column; justify-content: center; gap: 2px; width: auto; padding: 6px 2px; font-size: 10px; text-align: center; }
+  .side .t { display: block; max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .navbtn small { display: none; }
+  .navbtn.on { box-shadow: inset 0 3px 0 #8b5cf6; }
+  .navbtn:hover { transform: none; }
+
+  .top { flex-wrap: nowrap; overflow-x: auto; gap: 8px; padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .top::-webkit-scrollbar { display: none; }
+  .top > * { flex: none; }
+  .top .grow { display: none; }
+  .top h1 { font-size: 15px; }
+  .top .search { width: 150px; }
+  .menu div { position: fixed; right: 8px; top: 56px; }
+  .viewbar { gap: 8px 12px; padding: 8px 10px; }
+
+  .popup { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 62%; animation-name: sheetUp; }
+  .zoomctl { bottom: auto; top: 12px; }
+  .legend { max-width: 50%; font-size: 11px; padding: 6px 10px; }
+  .focusbar { top: auto; bottom: 44px; left: 8px; right: 64px; transform: none; flex-wrap: wrap; gap: 8px; border-radius: 14px; padding: 8px 12px; }
+  .hint { font-size: 11px; max-width: calc(100% - 70px); }
+
+  .modal, .modal.wide { width: 96vw; max-height: 94vh; max-height: 94dvh; padding: 16px; }
+  .grid2 { grid-template-columns: 1fr; }
+  .dhero { padding: 4vh 4vw 2vh; }
+  .bigstats, .dsec { padding-left: 4vw; padding-right: 4vw; }
+  .dgrid, .tiles { grid-template-columns: 1fr; }
+  .invwrap { margin: 2vh 3vw 0; max-height: none; }
+  .lp-top { padding: calc(10px + env(safe-area-inset-top, 0px)) 4vw 10px; }
+  .lp-hero { padding: 9vh 5vw 6vh; }
+  .lp-sec { padding: 6vh 5vw; }
+  .ring { right: -260px; opacity: .55; }
+  .logincard { padding: 20px; }
+}
+
+@media print { .zoomctl, .touchtool { display: none !important; } }

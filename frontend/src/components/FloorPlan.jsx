@@ -8,9 +8,11 @@ const zoneColor = (p) => COLORS[[...p].reduce((n, c) => n + c.charCodeAt(0), 0) 
 export default function FloorPlan({
   stations, selected, matches, dups, onSelect, onOpen, onHover, onLeave, onBackground,
   boxes = [], hidden = [], addMode, onPlace, selectMode, picked = new Set(), onToggle, onPickMany,
-  zones = [], zoneMode, selectedZone, focus, onFocus, onDrawZone, onPickZone, colors = {}, isFaded = () => false,
+  zones = [], zoneMode, selectedZone, focus, onFocus, onDrawZone, onPickZone, colors = {}, isFaded = () => false, flyTo, onFlown = () => {},
 }) {
-  const { ref, t, moved, panning, onMouseDown, animateTo, viewFor, fitTarget } = useZoomPan(W, H);
+  const { ref, t, moved, panning, onPointerDown, animateTo, viewFor, fitTarget, zoomBy } = useZoomPan(W, H);
+  const [touchDraw, setTouchDraw] = useState(false); // touch screens: false = a finger moves the plan, true = it draws a rectangle
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   const [ghost, setGhost] = useState(null);
   const [mq, setMq] = useState(null);       // rectangle while dragging (select boxes / draw a project area)
   const mqRef = useRef({ moved: false });
@@ -45,26 +47,41 @@ export default function FloorPlan({
     }
   }, [focus]);
 
+  // "Show on the floor plan" from the lists: glide to that box.
+  useEffect(() => {
+    if (!flyTo) return undefined;
+    const id = setTimeout(() => {
+      const s = all.find((b) => b.id === flyTo.id);
+      if (s) animateTo(viewFor({ x: s.x - 50, y: s.y - 30, w: s.w + 100, h: s.h + 60 }, 4), 700);
+      onFlown();
+    }, 150);
+    return () => clearTimeout(id);
+  }, [flyTo]);
+
   const toPlan = (e) => {
     const r = ref.current.getBoundingClientRect();
     return { x: (e.clientX - r.left - t.x) / t.k, y: (e.clientY - r.top - t.y) / t.k };
   };
 
-  // Select mode / project-area mode: drag a rectangle.
+  // Select mode / project-area mode: drag a rectangle (mouse, pen, or a finger when "Drag: draw" is on).
   const startMarquee = (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const id = e.pointerId;
     const a = toPlan(e);
     mqRef.current.moved = false;
     const move = (m) => {
+      if (m.pointerId !== id) return;
       const b = toPlan(m);
       if (Math.abs(b.x - a.x) + Math.abs(b.y - a.y) > 3) mqRef.current.moved = true;
       setMq({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
     };
     const up = (m) => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
+      if (m.pointerId !== id) return;
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
       setMq(null);
+      if (m.type === 'pointercancel') return;
       if (!mqRef.current.moved) { if (zoneMode) onPickZone(zoneAt(a.x, a.y)?.id ?? null); return; }
       const b = toPlan(m);
       const [x1, x2] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [y1, y2] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
@@ -75,8 +92,9 @@ export default function FloorPlan({
       }
       onPickMany(all.filter((s) => s.x < x2 && s.x + s.w > x1 && s.y < y2 && s.y + s.h > y1).map((s) => s.id));
     };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
 
   // Add mode: the preview box follows the cursor and snaps next to nearby boxes.
@@ -122,11 +140,27 @@ export default function FloorPlan({
   };
 
   const stop = (e) => e.stopPropagation();
+  const onDown = (e) => {
+    if (addMode) aim(e);
+    if ((selectMode || zoneMode) && (e.pointerType !== 'touch' || touchDraw)) return startMarquee(e);
+    return onPointerDown(e);
+  };
+  const tap = coarse ? 'Tap' : 'Click';
+  const hintText = addMode ? `${tap} an empty spot to place a new box (it snaps next to nearby boxes)${coarse ? '' : ' • Esc to stop'}`
+    : selectMode ? (coarse ? 'Tap boxes to select them • switch "Drag: draw" on to select with a rectangle' : 'Click boxes or drag a rectangle to select several • Esc to stop')
+    : zoneMode ? (coarse ? 'Switch "Drag: draw" on, then drag to draw a project area • tap an area to edit it' : 'Drag on the plan to draw a project area • click an area to edit it • Esc to stop')
+    : focus ? (coarse ? 'Project view • double-tap the blurred area or use the button to go back' : 'Project view • double-click the blurred area, press Esc or use the button to go back')
+    : coarse ? 'Drag to move • pinch to zoom • tap a box for info'
+    : 'Scroll to zoom • hold left click and drag to move • hover a box for info • double-click a box to edit • double-click inside a project area to focus it';
 
   return (
     <div className={`plan${addMode ? ' addmode' : ''}${selectMode ? ' selectmode' : ''}${zoneMode ? ' zonemode' : ''}`} ref={ref}
-         onMouseDown={selectMode || zoneMode ? startMarquee : onMouseDown} onMouseMove={aim} onMouseLeave={() => setGhost(null)} onDoubleClick={dbl}
-         onClick={() => { if (moved.current) return; if (addMode) { if (ghost && !ghost.bad) onPlace(ghost.x, ghost.y); } else onBackground(); }}>
+         onPointerDown={onDown} onPointerMove={aim} onMouseLeave={() => setGhost(null)} onDoubleClick={dbl}
+         onClick={(e) => {
+           if (moved.current) return;
+           if (zoneMode) { if (!mqRef.current.moved) { const p = toPlan(e); onPickZone(zoneAt(p.x, p.y)?.id ?? null); } return; }
+           if (addMode) { if (ghost && !ghost.bad) onPlace(ghost.x, ghost.y); } else onBackground();
+         }}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ transform: `translate(${t.x}px,${t.y}px) scale(${t.k})`, transformOrigin: '0 0' }}>
         <defs>
           <filter id="dimblur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation={2.5 * dim} /></filter>
@@ -157,18 +191,21 @@ export default function FloorPlan({
         {addMode && ghost && <rect x={ghost.x} y={ghost.y} width={CW} height={CH} className={`ghost${ghost.bad ? ' bad' : ''}`} />}
       </svg>
       {focus && shown && (
-        <div className="focusbar" onMouseDown={stop} onClick={stop} onDoubleClick={stop}>
+        <div className="focusbar" onPointerDown={stop} onMouseDown={stop} onClick={stop} onDoubleClick={stop}>
           <b>{focus}</b>
           <span>{all.filter(inScope).filter((s) => stations[s.id]).length} stations</span>
           <button onClick={() => onFocus(null)}>Back to full plan</button>
         </div>
       )}
-      <div className="hint">{addMode
-        ? 'Click an empty spot to place a new box (it snaps next to nearby boxes) • Esc to stop'
-        : selectMode ? 'Click boxes or drag a rectangle to select several • Esc to stop'
-        : zoneMode ? 'Drag on the plan to draw a project area • click an area to edit it • Esc to stop'
-        : focus ? 'Project view • double-click the blurred area, press Esc or use the button to go back'
-        : 'Scroll to zoom • hold left click and drag to move • hover a box for info • double-click a box to edit • double-click inside a project area to focus it'}</div>
+      <div className="zoomctl" onPointerDown={stop} onMouseDown={stop} onClick={stop} onDoubleClick={stop}>
+        <button onClick={() => zoomBy(1.4)} aria-label="Zoom in">+</button>
+        <button onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out">−</button>
+        <button onClick={() => animateTo(fitTarget(), 500)} aria-label="Show the whole plan">⤢</button>
+      </div>
+      {(selectMode || zoneMode) && (
+        <button className="touchtool" onPointerDown={stop} onMouseDown={stop} onClick={(e) => { e.stopPropagation(); setTouchDraw((v) => !v); }}>{touchDraw ? 'Drag: draw' : 'Drag: move'}</button>
+      )}
+      <div className="hint">{hintText}</div>
     </div>
   );
 }

@@ -50,6 +50,7 @@ export default function App() {
   const [units, setUnits] = useState([]);      // system units (PCs) and where they are deployed
   const [addMode, setAddMode] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
+  const [flyTo, setFlyTo] = useState(null);       // a box the floor plan should glide to
   const [zones, setZones] = useState([]);              // invisible project areas
   const [zoneMode, setZoneMode] = useState(false);     // true while drawing / editing project areas
   const [selectedZone, setSelectedZone] = useState(null);
@@ -201,7 +202,7 @@ export default function App() {
   const deployIdx = deployIndex(stations);
   const unitByBox = {};
   units.forEach((u) => stationsOf(u, deployIdx).forEach((s) => { unitByBox[s.boxId] = u; }));
-  const showOnPlan = (id) => { setView('plan'); setQuery(stations[id]?.workstationNo || id); pin(id); };
+  const showOnPlan = (id) => { setView('plan'); setQuery(stations[id]?.workstationNo || id); pin(id); setFlyTo({ id }); };
 
   if (locked) {
     return showLogin
@@ -267,7 +268,7 @@ export default function App() {
             </div>
           )}
           <FloorPlan stations={stations} selected={active} matches={matches} dups={dups}
-            colors={colors} isFaded={isFaded}
+            colors={colors} isFaded={isFaded} flyTo={flyTo} onFlown={() => setFlyTo(null)}
             onSelect={pin} onOpen={(id) => { pin(id); if (canEdit) setModal(id); }} onHover={hover} onLeave={leave} onBackground={close}
             boxes={boxes} hidden={hidden} addMode={addMode}
             selectMode={selectMode} picked={pickedSet}
